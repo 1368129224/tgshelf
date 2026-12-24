@@ -8,6 +8,8 @@ import (
 	"html/template"
 	"net/http"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -70,6 +72,11 @@ func New(opts Options) (*Server, error) {
 		// default tag/title once per row instead of duplicating the rules in JavaScript.
 		"orgName": defaultOrganizeName,
 		"orgTag":  defaultOrganizeTag,
+		"ext":     filepath.Ext,
+		// Layout helpers: they keep the navigation markup free of conditional attributes.
+		"navClass":  navClass,
+		"mainClass": mainClass,
+		"stars":     starInputs,
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("web: parse templates: %w", err)
@@ -210,17 +217,20 @@ func (s *Server) renderConfig(w http.ResponseWriter, r *http.Request, cfg *confi
 
 // filesView is the data handed to templates/files.html.
 type filesView struct {
-	Title   string
-	Root    string
-	Listing *Listing
-	Err     string
-	Moved   string // name of the file just organised, for the success banner
+	Title            string
+	Root             string
+	Listing          *Listing
+	Err              string
+	Moved            string // name of the file just organised, for the success toast
+	OrganizeRoot     string // where the organise action moves files to
+	OrganizeTemplate string // naming rule, mirrored by the browser for the live preview
 }
 
 // handleFiles renders the download directory browser.
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	root := s.downloadRoot()
 	rel := r.URL.Query().Get("path")
+	organizeRoot, organizeTpl := s.organizeSettings()
 
 	listing, err := ListDir(root, rel)
 	if err != nil {
@@ -232,13 +242,16 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		s.render(w, http.StatusOK, "files.html", filesView{
 			Title: "文件", Root: root, Err: msg,
+			OrganizeRoot: organizeRoot, OrganizeTemplate: organizeTpl,
 		})
 		return
 	}
 
 	s.render(w, http.StatusOK, "files.html", filesView{
 		Title: "文件", Root: root, Listing: listing,
-		Moved: r.URL.Query().Get("moved"),
+		Moved:            r.URL.Query().Get("moved"),
+		OrganizeRoot:     organizeRoot,
+		OrganizeTemplate: organizeTpl,
 	})
 }
 
@@ -359,3 +372,49 @@ func joinInts(items []int64) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// navClass marks the navigation entry of the current page.
+func navClass(title, want string) string {
+	if title == want {
+		return "active"
+	}
+	return ""
+}
+
+// mainClass widens <main> for the file workspace, which uses the whole viewport.
+func mainClass(title string) string {
+	if title == "文件" {
+		return "wide"
+	}
+	return ""
+}
+
+// starInputs renders the rating radios of the organise form.
+//
+// The markup is built here instead of in the template because a conditional "checked"
+// attribute cannot be expressed without duplicating the whole tag. The radios come in
+// descending order: the CSS lays them out with row-reverse so that "input:checked ~ label"
+// fills the stars to the left of the selected one.
+func starInputs(prefix string, selected int) template.HTML {
+	// The prefix is written into an id/for attribute and the result is injected as raw
+	// HTML, so anything that is not a plain identifier is dropped rather than escaped.
+	if !safeIDPrefix.MatchString(prefix) {
+		prefix = "star"
+	}
+
+	var sb strings.Builder
+	for n := MaxStars; n >= MinStars; n-- {
+		checked := ""
+		if n == selected {
+			checked = " checked"
+		}
+		fmt.Fprintf(&sb,
+			`<input type="radio" name="stars" id="%s%d" value="%d"%s>`+
+				`<label for="%s%d" title="%d 星">★</label>`,
+			prefix, n, n, checked, prefix, n, n)
+	}
+	return template.HTML(sb.String()) // #nosec G203 -- prefix is validated, the rest are ints
+}
+
+// safeIDPrefix matches the HTML id prefixes starInputs accepts.
+var safeIDPrefix = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)

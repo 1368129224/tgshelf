@@ -13,9 +13,19 @@
 </div>
 {{end}}
 
-<form method="post" action="/config">
+<div class="cfg-layout">
 
-  <div class="card">
+<nav class="cfg-nav" aria-label="配置分区">
+  <a href="#sec-basic">基础</a>
+  <a href="#sec-telegram">[telegram]</a>
+  <a href="#sec-bot">[bot]</a>
+  <a href="#sec-organize">[organize]</a>
+  <a href="#sec-download">[download]</a>
+</nav>
+
+<form method="post" action="/config" id="config-form">
+
+  <div class="card" id="sec-basic">
     <h2>基础</h2>
 
     <div class="field">
@@ -48,7 +58,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="sec-telegram">
     <h2>[telegram]</h2>
 
     <div class="field">
@@ -106,7 +116,7 @@
     <div class="hint">设备指纹留空即按 identity 自动选择；显式填写会固定指纹，改变已有会话的识别信息</div>
   </div>
 
-  <div class="card">
+  <div class="card" id="sec-bot">
     <h2>[bot]</h2>
 
     <div class="field">
@@ -128,7 +138,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="sec-organize">
     <h2>[organize]</h2>
 
     <div class="field">
@@ -144,7 +154,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="sec-download">
     <h2>[download]</h2>
 
     <div class="row">
@@ -225,10 +235,53 @@
     </div>
   </div>
 
-  <div class="actions">
+  <div class="cfg-bar">
     <button type="submit">保存配置</button>
-    <span class="muted">写回原文件，注释与未知字段保留</span>
+    <span class="dirty" id="cfg-dirty" hidden>● 有未保存的修改</span>
+    <span class="muted">写回原文件，注释与未知字段保留 · 保存后需重启 tgshelf</span>
   </div>
 
 </form>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var form = document.getElementById('config-form');
+  if (!form) return;
+  var dirty = document.getElementById('cfg-dirty');
+  var changed = false;
+
+  function mark() {
+    if (changed) return;
+    changed = true;
+    dirty.hidden = false;
+  }
+  form.addEventListener('input', mark);
+  form.addEventListener('change', mark);
+
+  // Submitting is not "leaving with unsaved changes".
+  form.addEventListener('submit', function () { changed = false; });
+  window.addEventListener('beforeunload', function (e) {
+    if (!changed) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+
+  // Highlight the section currently in view.
+  var links = Array.prototype.slice.call(document.querySelectorAll('.cfg-nav a'));
+  var sections = links.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+  function spy() {
+    var y = window.scrollY + 120;
+    var idx = 0;
+    sections.forEach(function (sec, i) {
+      if (sec && sec.offsetTop <= y) idx = i;
+    });
+    links.forEach(function (a, i) { a.classList.toggle('is-current', i === idx); });
+  }
+  window.addEventListener('scroll', spy, { passive: true });
+  spy();
+})();
+</script>
 {{template "foot" .}}

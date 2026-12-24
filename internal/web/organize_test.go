@@ -492,3 +492,55 @@ func TestConfigFormOrganizeSection(t *testing.T) {
 		t.Errorf("comments dropped by the config save:\n%s", text)
 	}
 }
+
+// TestFilesWorkspaceMarkup pins the pieces the browser script relies on: the workspace
+// container, the search/sort controls, the rating radios and the data attributes that feed
+// the organise form. Losing one of them silently breaks the page, so they are asserted.
+func TestFilesWorkspaceMarkup(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "downloads")
+	mustMkdirAll(t, filepath.Join(root, "video"))
+	mustWrite(t, filepath.Join(root, "video", "-1001863711228_48_6138715775020678104_美女逛超市.mp4"), "x")
+
+	cfgPath := testConfig(t, dir, root)
+	ts := newTestServer(t, Options{ConfigPath: cfgPath})
+
+	resp, err := http.Get(ts.URL + "/files?path=video")
+	if err != nil {
+		t.Fatalf("GET /files: %v", err)
+	}
+	page := readAll(t, resp)
+	_ = resp.Body.Close()
+
+	for _, want := range []string{
+		`id="workspace"`,
+		`id="filter"`, `id="sort"`, `id="items"`,
+		`id="player"`, `id="audioplayer"`,
+		`id="organize-form"`, `id="org-tag"`, `id="org-name"`, `id="org-preview"`,
+		`id="rate"`, `id="loop"`, `id="fs"`,
+		`name="stars" id="org-star4" value="4" checked`,
+		`data-kind="video"`,
+		`data-name="美女逛超市"`,
+		`data-tag="video"`,
+		`data-ext=".mp4"`,
+		`data-template=`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("workspace page is missing %q", want)
+		}
+	}
+
+	// The standalone organise page must keep working without JavaScript: radios, not a
+	// script-only widget.
+	resp2, err := http.Get(ts.URL + "/files/organize?path=video/-1001863711228_48_6138715775020678104_美女逛超市.mp4")
+	if err != nil {
+		t.Fatalf("GET organize: %v", err)
+	}
+	form := readAll(t, resp2)
+	_ = resp2.Body.Close()
+	for _, want := range []string{`name="stars" id="star4" value="4" checked`, `data-ext=".mp4"`, `id="org-preview"`} {
+		if !strings.Contains(form, want) {
+			t.Errorf("organize page is missing %q", want)
+		}
+	}
+}

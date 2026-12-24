@@ -4,11 +4,11 @@
 <div class="banner err">{{.Err}}</div>
 {{end}}
 {{if .Moved}}
-<div class="banner ok">已整理并移动为：<code>{{.Moved}}</code></div>
+<div class="toasts"><div class="toast" id="moved-toast">已整理并移动为 <code>{{.Moved}}</code></div></div>
 {{end}}
 
 {{if .Listing}}
-<div class="workspace">
+<div class="workspace" id="workspace" data-dir="{{.Listing.RelPath}}" data-template="{{.OrganizeTemplate}}">
 
   <aside class="filelist">
     <div class="listhead">
@@ -16,129 +16,489 @@
         <a href="/files">根目录</a>
         {{range .Listing.Parts}}<span class="sep">/</span><a href="/files?path={{.RelPath}}">{{.Name}}</a>{{end}}
       </div>
-      <div class="muted">{{.Listing.Files}} 个文件 · {{bytes .Listing.TotalSize}}</div>
+      <div class="listtools">
+        <input type="search" id="filter" placeholder="搜索文件名 / 标题 / tag" aria-label="搜索当前目录" spellcheck="false">
+        <select id="sort" aria-label="排序" title="排序">
+          <option value="name">名称</option>
+          <option value="size">大小 ↓</option>
+          <option value="new">最新</option>
+          <option value="old">最早</option>
+        </select>
+      </div>
+      <div class="listsum">
+        <span id="shown">{{.Listing.Files}} 个文件 · {{bytes .Listing.TotalSize}}</span>
+        <span>当前目录</span>
+      </div>
     </div>
 
-    <ul class="items">
+    <ul class="items" id="items">
       {{if .Listing.RelPath}}
-      <li class="item is-dir"><a class="name" href="/files?path={{.Listing.ParentRel}}">../</a></li>
+      <li class="item is-dir is-parent">
+        <span class="ic">↩</span>
+        <a class="name" href="/files?path={{.Listing.ParentRel}}"><span class="n1">../</span></a>
+      </li>
       {{end}}
       {{range .Listing.Entries}}
       {{if .IsDir}}
-      <li class="item is-dir"><a class="name" href="/files?path={{.RelPath}}">📁 {{.Name}}</a></li>
+      <li class="item is-dir" data-file="{{.Name}}">
+        <span class="ic">📁</span>
+        <a class="name" href="/files?path={{.RelPath}}"><span class="n1">{{.Name}}</span></a>
+      </li>
       {{else}}
       <li class="item"
           data-path="{{.RelPath}}"
           data-kind="{{.Media}}"
+          data-file="{{.Name}}"
           data-name="{{orgName .Name}}"
-          data-tag="{{orgTag .RelPath}}">
-        <a class="name" href="/files/play?path={{.RelPath}}" data-pick>{{.Name}}</a>
+          data-tag="{{orgTag .RelPath}}"
+          data-ext="{{ext .Name}}"
+          data-size="{{.Size}}"
+          data-mtime="{{.ModTime.Unix}}"
+          data-size-human="{{bytes .Size}}"
+          data-mtime-human="{{time .ModTime}}">
+        <span class="ic">{{if eq .Media "video"}}🎬{{else if eq .Media "audio"}}🎵{{else}}📄{{end}}</span>
+        <a class="name" href="/files/play?path={{.RelPath}}" data-pick title="{{.Name}}">
+          <span class="n1">{{.Name}}</span>
+          {{if and (ne (orgName .Name) .Name) (ne (orgName .Name) "未命名")}}<span class="n2">{{orgName .Name}}</span>{{end}}
+        </a>
         <span class="meta">{{bytes .Size}}</span>
-        <a class="mini" href="/files/download?path={{.RelPath}}" title="下载原文件">⬇</a>
+        <a class="mini" href="/files/download?path={{.RelPath}}" title="下载原文件" aria-label="下载 {{.Name}}">⬇</a>
       </li>
       {{end}}
       {{end}}
       {{if not .Listing.Entries}}
       <li class="empty">这个目录是空的</li>
       {{end}}
+      <li class="empty" id="noresult" hidden>没有匹配的文件</li>
     </ul>
   </aside>
 
+  <div class="splitter" id="splitter" title="拖动调整列表宽度"></div>
+
   <section class="stage">
-    <div id="stage-empty" class="stage-empty">
-      从左侧选一个文件播放
-      <div class="muted">支持 mp4 / webm / mov / mkv / mp3 / m4a / flac 等</div>
+    <div class="stagebar">
+      <span class="title" id="stage-name">未选择文件</span>
+      <span class="meta" id="stage-meta"></span>
+      <span class="tools">
+        <select id="rate" aria-label="播放速度" title="播放速度">
+          <option value="0.5">0.5×</option>
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+        <button type="button" class="tool" id="loop" aria-pressed="false" title="循环播放">循环</button>
+        <button type="button" class="tool" id="fs" title="全屏 (f)">全屏</button>
+        <a class="tool" id="stage-download" href="#" hidden>下载</a>
+      </span>
     </div>
-    <video id="player" class="player" controls playsinline preload="metadata" hidden></video>
-    <audio id="audioplayer" class="player-audio" controls preload="metadata" hidden></audio>
+    <div class="stagebody">
+      <div class="stage-empty" id="stage-empty">
+        <div id="stage-empty-text">从左侧选一个文件播放</div>
+        <div class="muted" id="stage-empty-sub">支持 mp4 / webm / mov / mkv / mp3 / m4a / flac 等</div>
+      </div>
+      <video id="player" class="player" controls playsinline preload="metadata" hidden></video>
+      <audio id="audioplayer" class="player-audio" controls preload="metadata" hidden></audio>
+      <div class="stage-spin" id="stage-spin" hidden><i></i></div>
+    </div>
   </section>
 
   <section class="sidepanel">
     <form id="organize-form" method="post" action="/files/organize">
       <input type="hidden" name="path" id="org-path">
-      <div class="org-title">整理 <span id="org-target" class="muted">未选择文件</span></div>
+      <div class="org-head">
+        <span class="label">整理</span>
+        <span class="target" id="org-target">未选择文件</span>
+      </div>
       <div class="org-row">
-        <select name="stars" id="org-stars" title="星级">
-          <option value="1">1 星</option>
-          <option value="2">2 星</option>
-          <option value="3">3 星</option>
-          <option value="4" selected>4 星</option>
-          <option value="5">5 星</option>
-        </select>
-        <input type="text" name="tag" id="org-tag" placeholder="tag" spellcheck="false">
-        <input type="text" name="name" id="org-name" placeholder="名字" spellcheck="false">
+        <div class="stars" id="org-stars" role="radiogroup" aria-label="星级">{{stars "org-star" 4}}</div>
+        <input class="tag" type="text" name="tag" id="org-tag" placeholder="tag" spellcheck="false" required>
+        <input class="name" type="text" name="name" id="org-name" placeholder="名字" spellcheck="false" required>
         <button type="submit" id="org-submit" disabled>整理</button>
       </div>
+      <div class="org-foot">
+        <span class="preview">→ <code id="org-preview">…</code></span>
+        <span title="整理后的目标目录">目标 <code>{{.OrganizeRoot}}</code></span>
+      </div>
     </form>
+    <div class="org-keys muted">
+      <span class="kbd">↑</span><span class="kbd">↓</span> 切换 ·
+      <span class="kbd">空格</span> 播放/暂停 ·
+      <span class="kbd">1</span>-<span class="kbd">5</span> 星级 ·
+      <span class="kbd">f</span> 全屏 ·
+      <span class="kbd">/</span> 搜索
+    </div>
   </section>
 
 </div>
 
 <script>
 (function () {
-  var video = document.getElementById('player');
-  var audio = document.getElementById('audioplayer');
-  var empty = document.getElementById('stage-empty');
-  var form = document.getElementById('organize-form');
-  var target = document.getElementById('org-target');
-  var submit = document.getElementById('org-submit');
-  var items = document.querySelectorAll('.item[data-path]');
+  'use strict';
+  var ws = document.getElementById('workspace');
+  if (!ws) return;
 
-  function rawURL(path) {
-    return '/files/raw?path=' + encodeURIComponent(path);
+  function byId(id) { return document.getElementById(id); }
+
+  var video = byId('player'), audio = byId('audioplayer');
+  var emptyBox = byId('stage-empty'), emptyText = byId('stage-empty-text'), emptySub = byId('stage-empty-sub');
+  var spin = byId('stage-spin');
+  var stageName = byId('stage-name'), stageMeta = byId('stage-meta'), stageDL = byId('stage-download');
+  var rateSel = byId('rate'), loopBtn = byId('loop'), fsBtn = byId('fs');
+
+  var form = byId('organize-form'), pathInput = byId('org-path'), target = byId('org-target');
+  var tagInput = byId('org-tag'), nameInput = byId('org-name'), previewEl = byId('org-preview');
+  var submit = byId('org-submit'), starBox = byId('org-stars');
+
+  var list = byId('items'), filter = byId('filter'), sortSel = byId('sort'), shown = byId('shown');
+  var noResult = byId('noresult'), splitter = byId('splitter');
+
+  var defaultSummary = shown.textContent;
+  var current = null;
+  var loopOn = false;
+  var lastStars = '4';
+
+  function store(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+  function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+  // The Go template owns the naming rule; the browser only mirrors it for the preview.
+  // Braces are concatenated so this file never contains a literal template action.
+  var OPEN = '{' + '{', CLOSE = '}' + '}';
+  function placeholder(field) { return new RegExp(OPEN + '\\s*\\.' + field + '\\s*' + CLOSE, 'g'); }
+
+  function rawURL(path) { return '/files/raw?path=' + encodeURIComponent(path); }
+  function downloadURL(path) { return '/files/download?path=' + encodeURIComponent(path); }
+
+  function fileRows() {
+    return Array.prototype.filter.call(list.querySelectorAll('li.item[data-path]'), function (li) {
+      return !li.hidden;
+    });
   }
 
-  function select(el) {
-    var path = el.dataset.path;
-    var kind = el.dataset.kind;
+  function activeMedia() {
+    if (!current) return null;
+    if (current.dataset.kind === 'audio') return audio;
+    if (current.dataset.kind === 'video') return video;
+    return null;
+  }
 
-    // Play (or explain why there is nothing to play).
-    if (kind === 'audio' || kind === 'video') {
-      empty.hidden = true;
-      if (kind === 'audio') {
-        video.hidden = true;
-        video.removeAttribute('src');
-        video.load();
-        audio.hidden = false;
-        audio.src = rawURL(path);
-        audio.play().catch(function () {});
-      } else {
-        audio.hidden = true;
-        audio.removeAttribute('src');
-        audio.load();
-        video.hidden = false;
-        video.src = rawURL(path);
-        video.play().catch(function () {});
-      }
-    } else {
-      audio.hidden = true;
-      video.hidden = true;
-      video.removeAttribute('src');
-      audio.removeAttribute('src');
-      empty.hidden = false;
-      empty.innerHTML = '这个文件不能内嵌播放<div class="muted">可以用右下角改名整理，或点 ⬇ 下载</div>';
+  // ---- list: filter + sort ----
+
+  function applyFilter() {
+    var q = filter.value.trim().toLowerCase();
+    var total = 0, visible = 0;
+    Array.prototype.forEach.call(list.querySelectorAll('li.item[data-path]'), function (li) {
+      total++;
+      var hay = (li.dataset.file + ' ' + li.dataset.name + ' ' + li.dataset.tag).toLowerCase();
+      var match = !q || hay.indexOf(q) !== -1;
+      li.hidden = !match;
+      if (match) visible++;
+    });
+    noResult.hidden = !(q && visible === 0);
+    shown.textContent = q ? ('显示 ' + visible + ' / ' + total) : defaultSummary;
+  }
+
+  function sortRows() {
+    var mode = sortSel.value;
+    var items = Array.prototype.slice.call(list.querySelectorAll('li.item[data-path]'));
+    items.sort(function (a, b) {
+      if (mode === 'size') return Number(b.dataset.size) - Number(a.dataset.size);
+      if (mode === 'new') return Number(b.dataset.mtime) - Number(a.dataset.mtime);
+      if (mode === 'old') return Number(a.dataset.mtime) - Number(b.dataset.mtime);
+      return a.dataset.file.toLowerCase().localeCompare(b.dataset.file.toLowerCase());
+    });
+    items.forEach(function (li) { list.appendChild(li); });
+  }
+
+  // ---- player ----
+
+  function showEmpty(text, sub) {
+    video.hidden = true;
+    audio.hidden = true;
+    video.removeAttribute('src');
+    audio.removeAttribute('src');
+    try { video.load(); audio.load(); } catch (e) {}
+    emptyText.textContent = text;
+    emptySub.textContent = sub || '';
+    emptyBox.hidden = false;
+    spin.hidden = true;
+  }
+
+  function play(li, autoplay) {
+    var path = li.dataset.path, kind = li.dataset.kind;
+
+    stageName.textContent = li.dataset.file;
+    stageName.title = li.dataset.file;
+    stageMeta.textContent = li.dataset.sizeHuman + ' · ' + li.dataset.mtimeHuman;
+    stageDL.href = downloadURL(path);
+    stageDL.hidden = false;
+
+    if (kind !== 'video' && kind !== 'audio') {
+      showEmpty('这个文件不能内嵌播放', '右下角可以改名整理，或点右上角的「下载」');
+      return;
     }
 
-    // Prefill the organise form from the row the server rendered.
-    form.path.value = path;
-    document.getElementById('org-tag').value = el.dataset.tag;
-    document.getElementById('org-name').value = el.dataset.name;
-    document.getElementById('org-stars').value = '4';
-    target.textContent = el.dataset.name;
-    submit.disabled = false;
+    var el = kind === 'audio' ? audio : video;
+    var other = kind === 'audio' ? video : audio;
+    other.hidden = true;
+    other.removeAttribute('src');
+    try { other.load(); } catch (e) {}
 
-    document.querySelectorAll('.item.is-active').forEach(function (n) { n.classList.remove('is-active'); });
-    el.classList.add('is-active');
+    emptyBox.hidden = true;
+    el.hidden = false;
+    el.loop = loopOn;
+    el.playbackRate = Number(rateSel.value) || 1;
+    el.src = rawURL(path);
+    spin.hidden = false;
+    if (autoplay !== false) {
+      var p = el.play();
+      if (p && p.catch) p.catch(function () {});
+    }
   }
 
-  items.forEach(function (el) {
-    var pick = el.querySelector('[data-pick]');
-    if (!pick) return;
-    pick.addEventListener('click', function (ev) {
-      ev.preventDefault();
-      select(el);
+  function bindMedia(el) {
+    el.addEventListener('waiting', function () { if (!el.hidden) spin.hidden = false; });
+    el.addEventListener('playing', function () { spin.hidden = true; });
+    el.addEventListener('canplay', function () { spin.hidden = true; });
+    el.addEventListener('loadeddata', function () { spin.hidden = true; });
+    el.addEventListener('error', function () {
+      if (el.hidden) return;
+      showEmpty('浏览器无法解码这个文件', '点右上角的「下载」，用本地播放器打开');
     });
+    el.addEventListener('ended', function () {
+      if (!el.loop) move(1);
+    });
+  }
+
+  function togglePlay() {
+    var el = activeMedia();
+    if (!el) return;
+    if (el.paused) {
+      var p = el.play();
+      if (p && p.catch) p.catch(function () {});
+    } else {
+      el.pause();
+    }
+  }
+
+  function fullscreen() {
+    var el = activeMedia();
+    if (!el) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else if (el.requestFullscreen) {
+      el.requestFullscreen();
+    }
+  }
+
+  // ---- organise form ----
+
+  function currentStars() {
+    var checked = starBox.querySelector('input[name=stars]:checked');
+    return checked ? checked.value : '4';
+  }
+
+  function setStars(value) {
+    Array.prototype.forEach.call(starBox.querySelectorAll('input[name=stars]'), function (inp) {
+      inp.checked = inp.value === String(value);
+    });
+    lastStars = String(value);
+    store('tgshelf.stars', lastStars);
+    updatePreview();
+  }
+
+  function fill(text) { return function () { return text; }; }
+
+  function updatePreview() {
+    var tpl = ws.getAttribute('data-template') || '';
+    var tag = tagInput.value.trim();
+    var name = nameInput.value.trim();
+    var out = tpl
+      ? tpl.replace(placeholder('Stars'), fill(currentStars()))
+           .replace(placeholder('Tag'), fill(tag))
+           .replace(placeholder('Name'), fill(name))
+      : (tag + '-' + name);
+
+    var ext = current ? (current.dataset.ext || '') : '';
+    if (ext && out.toLowerCase().slice(-ext.length) !== ext.toLowerCase()) out += ext;
+    previewEl.textContent = out || '…';
+    previewEl.title = out;
+  }
+
+  function fillForm(li) {
+    pathInput.value = li.dataset.path;
+    tagInput.value = li.dataset.tag;
+    nameInput.value = li.dataset.name;
+    setStars(lastStars);
+    target.textContent = li.dataset.file;
+    target.title = li.dataset.file;
+    submit.disabled = false;
+  }
+
+  // ---- selection ----
+
+  function select(li, autoplay) {
+    if (!li) return;
+    current = li;
+    Array.prototype.forEach.call(list.querySelectorAll('li.is-active'), function (n) {
+      n.classList.remove('is-active');
+    });
+    li.classList.add('is-active');
+    if (li.scrollIntoView) li.scrollIntoView({ block: 'nearest' });
+    play(li, autoplay);
+    fillForm(li);
+  }
+
+  function move(delta) {
+    var visible = fileRows();
+    if (!visible.length) return;
+    var idx = current ? visible.indexOf(current) : -1;
+    var next = idx === -1 ? visible[0] : visible[Math.min(Math.max(idx + delta, 0), visible.length - 1)];
+    if (next && next !== current) select(next);
+  }
+
+  // ---- wiring ----
+
+  list.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[data-pick]') : null;
+    if (!a) return;
+    e.preventDefault();
+    var li = a.closest('li.item');
+    if (li) select(li);
   });
+
+  filter.addEventListener('input', applyFilter);
+  sortSel.addEventListener('change', function () {
+    sortRows();
+    store('tgshelf.sort', sortSel.value);
+  });
+
+  rateSel.addEventListener('change', function () {
+    var rate = Number(rateSel.value) || 1;
+    video.playbackRate = rate;
+    audio.playbackRate = rate;
+    store('tgshelf.rate', String(rate));
+  });
+
+  loopBtn.addEventListener('click', function () {
+    loopOn = !loopOn;
+    loopBtn.setAttribute('aria-pressed', loopOn ? 'true' : 'false');
+    video.loop = loopOn;
+    audio.loop = loopOn;
+    store('tgshelf.loop', loopOn ? '1' : '0');
+  });
+
+  fsBtn.addEventListener('click', fullscreen);
+
+  tagInput.addEventListener('input', updatePreview);
+  nameInput.addEventListener('input', updatePreview);
+  starBox.addEventListener('change', function () { lastStars = currentStars(); store('tgshelf.stars', lastStars); updatePreview(); });
+
+  form.addEventListener('submit', function () {
+    // Remember where we were so the reload after the move lands on the next file instead
+    // of jumping back to the top of the list.
+    var visible = fileRows();
+    var idx = current ? visible.indexOf(current) : 0;
+    try {
+      sessionStorage.setItem('tgshelf.advance', JSON.stringify({
+        dir: ws.getAttribute('data-dir') || '',
+        idx: idx < 0 ? 0 : idx
+      }));
+    } catch (e) {}
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    var typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+
+    if (typing) {
+      if (e.key === 'Escape') {
+        if (t === filter && filter.value) { filter.value = ''; applyFilter(); }
+        t.blur();
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !submit.disabled) {
+        e.preventDefault();
+        submit.click();
+      }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); move(-1); }
+    else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'f') { e.preventDefault(); fullscreen(); }
+    else if (e.key === '/') { e.preventDefault(); filter.focus(); filter.select(); }
+    else if (e.key >= '1' && e.key <= '5') { setStars(e.key); }
+  });
+
+  if (splitter) {
+    splitter.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      var startX = e.clientX;
+      var startW = list.parentNode.querySelector('.filelist').offsetWidth;
+      splitter.classList.add('is-dragging');
+
+      function onMove(ev) {
+        var w = Math.min(Math.max(startW + ev.clientX - startX, 200), window.innerWidth * 0.6);
+        ws.style.setProperty('--list-w', Math.round(w) + 'px');
+      }
+      function onUp() {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        splitter.classList.remove('is-dragging');
+        store('tgshelf.listw', ws.style.getPropertyValue('--list-w'));
+      }
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+    });
+  }
+
+  bindMedia(video);
+  bindMedia(audio);
+
+  // ---- restore preferences ----
+
+  var savedRate = load('tgshelf.rate');
+  if (savedRate) rateSel.value = savedRate;
+  if (load('tgshelf.loop') === '1') loopBtn.click();
+  var savedStars = load('tgshelf.stars');
+  if (savedStars) lastStars = savedStars;
+  var savedSort = load('tgshelf.sort');
+  if (savedSort) sortSel.value = savedSort;
+  var savedWidth = load('tgshelf.listw');
+  if (savedWidth && /^\d+px$/.test(savedWidth)) ws.style.setProperty('--list-w', savedWidth);
+
+  sortRows();
+  applyFilter();
+
+  // ---- after an organise round trip ----
+
+  var params = new URLSearchParams(window.location.search);
+  var moved = params.get('moved');
+  if (moved) {
+    var advance = null;
+    try {
+      advance = JSON.parse(sessionStorage.getItem('tgshelf.advance') || 'null');
+      sessionStorage.removeItem('tgshelf.advance');
+    } catch (e) {}
+
+    if (advance && advance.dir === (ws.getAttribute('data-dir') || '')) {
+      var visible = fileRows();
+      if (visible.length) select(visible[Math.min(Math.max(advance.idx, 0), visible.length - 1)]);
+    }
+
+    params.delete('moved');
+    var query = params.toString();
+    try { window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '')); } catch (e) {}
+
+    var toast = document.getElementById('moved-toast');
+    if (toast) {
+      window.setTimeout(function () {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 6000);
+    }
+  }
 })();
 </script>
 {{end}}

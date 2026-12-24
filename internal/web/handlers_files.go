@@ -90,7 +90,7 @@ type organizeView struct {
 	Name      string
 	Tag       string
 	Stars     int
-	StarsList []int
+	Ext       string // original extension, appended to the rendered name
 	DestRoot  string
 	Template  string
 	Size      int64
@@ -117,6 +117,7 @@ func (s *Server) handleOrganizeGet(w http.ResponseWriter, r *http.Request) {
 		Name:      defaultOrganizeName(info.Name()),
 		Stars:     4,
 		Size:      info.Size(),
+		Ext:       filepath.Ext(info.Name()),
 	}, nil)
 }
 
@@ -141,6 +142,7 @@ func (s *Server) handleOrganizePost(w http.ResponseWriter, r *http.Request) {
 	}
 	if f, info, err := OpenDownload(s.downloadRoot(), rel); err == nil {
 		view.Size = info.Size()
+		view.Ext = filepath.Ext(info.Name())
 		_ = f.Close()
 	}
 
@@ -179,7 +181,6 @@ func (s *Server) renderOrganize(w http.ResponseWriter, r *http.Request, view org
 	view.DestRoot = root
 	view.Template = tpl
 	view.Errors = errs
-	view.StarsList = []int{1, 2, 3, 4, 5}
 	if view.Stars < MinStars || view.Stars > MaxStars {
 		view.Stars = 4
 	}

@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Single-page file workspace** — `/files` now lays out a file list, an inline player and
   the organise form side by side: clicking a file plays it in place and prefills the
   bottom-right form, so no page navigation is needed for watching or organising.
+- **Workspace polish** — the file workspace gained instant search (file name / derived
+  title / tag), a sort selector, a clickable 5-star rating that also works without
+  JavaScript, a live preview of the organised file name, playback speed / loop / fullscreen
+  controls, a draggable list width, a dark theme toggle, and keyboard shortcuts
+  (`↑↓`/`jk`, `space`, `1-5`, `f`, `/`, `Ctrl+Enter`). Organising now advances to the next
+  file automatically, and the player reports undecodable files with a download link.
+- **Config page navigation** — a sticky section index, a sticky save bar and an unsaved
+  changes indicator (with a leave-page guard) on `/config`.
 
 ### Fixed
 

@@ -10,7 +10,7 @@
 </div>
 {{end}}
 
-<form method="post" action="/files/organize">
+<form method="post" action="/files/organize" id="organize-form" data-template="{{.Template}}" data-ext="{{.Ext}}">
   <input type="hidden" name="path" value="{{.SourceRel}}">
 
   <div class="card">
@@ -25,13 +25,9 @@
     <h2>新文件名</h2>
 
     <div class="field">
-      <label for="stars">星级</label>
-      <select id="stars" name="stars">
-        {{range .StarsList}}
-        {{if eq . $.Stars}}<option value="{{.}}" selected>{{.}} 星</option>{{else}}<option value="{{.}}">{{.}} 星</option>{{end}}
-        {{end}}
-      </select>
-      <div class="hint">1-5 星，写进文件名最前面</div>
+      <label>星级</label>
+      <div class="stars" id="org-stars" role="radiogroup" aria-label="星级">{{stars "star" .Stars}}</div>
+      <div class="hint">1-5 星，写进文件名最前面；也可以直接按数字键</div>
     </div>
 
     <div class="field">
@@ -44,6 +40,11 @@
       <label for="name">名字</label>
       <input type="text" id="name" name="name" value="{{.Name}}" spellcheck="false" required>
       <div class="hint">标题，例如 美女逛超市；默认取去掉频道/消息 ID 前缀的原文件名</div>
+    </div>
+
+    <div class="field">
+      <label>预览</label>
+      <div class="hint">→ <code id="org-preview">{{.Name}}</code></div>
     </div>
 
     <div class="field">
@@ -60,4 +61,53 @@
     <a href="/files?path={{.DirRel}}">取消</a>
   </div>
 </form>
+
+<script>
+(function () {
+  'use strict';
+  var form = document.getElementById('organize-form');
+  if (!form) return;
+  var stars = document.getElementById('org-stars');
+  var tag = document.getElementById('tag');
+  var name = document.getElementById('name');
+  var preview = document.getElementById('org-preview');
+  var tpl = form.getAttribute('data-template') || '';
+
+  // Braces are concatenated so this file never contains a literal template action.
+  var OPEN = '{' + '{', CLOSE = '}' + '}';
+  function placeholder(field) { return new RegExp(OPEN + '\\s*\\.' + field + '\\s*' + CLOSE, 'g'); }
+  function fill(text) { return function () { return text; }; }
+  function currentStars() {
+    var checked = stars.querySelector('input[name=stars]:checked');
+    return checked ? checked.value : '4';
+  }
+
+  function update() {
+    var out = tpl
+      ? tpl.replace(placeholder('Stars'), fill(currentStars()))
+           .replace(placeholder('Tag'), fill(tag.value.trim()))
+           .replace(placeholder('Name'), fill(name.value.trim()))
+      : tag.value.trim() + '-' + name.value.trim();
+    var ext = form.getAttribute('data-ext') || '';
+    if (ext && out.toLowerCase().slice(-ext.length) !== ext.toLowerCase()) out += ext;
+    preview.textContent = out || '…';
+  }
+
+  stars.addEventListener('change', update);
+  tag.addEventListener('input', update);
+  name.addEventListener('input', update);
+  update();
+
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    if (e.key < '1' || e.key > '5') return;
+    Array.prototype.forEach.call(stars.querySelectorAll('input[name=stars]'), function (inp) {
+      inp.checked = inp.value === e.key;
+    });
+    update();
+  });
+})();
+</script>
 {{template "foot" .}}
