@@ -202,10 +202,12 @@ func moveFile(src, dst string) error {
 // telegramPrefix matches the "<dialogID>_<messageID>_" prefix the default download
 // template puts in front of the original name, plus the "<fileID>_" that Telegram itself
 // prepends to document names: "-1001863711228_48_6138715775020678104_美女逛超市.mp4".
-var telegramPrefix = regexp.MustCompile(`^-?\d+_\d+_(?:\d+_)?`)
+var telegramPrefix = regexp.MustCompile(`^-?\d+_\d+_(?:\d+_?)?`)
 
 // dupSuffix matches the collision marker added by naming.UniquePath ("name (1).ext").
-var dupSuffix = regexp.MustCompile(` \(\d+\)$`)
+// The leading blank is optional: when the original name is empty the download kernel
+// produces "-1002265462358_13391_(1).mp4" with no space before the marker.
+var dupSuffix = regexp.MustCompile(`\s*\(\d+\)$`)
 
 // defaultOrganizeName derives the prefilled "名字" for the organize form from a file
 // name: the extension is dropped, the "<dialogID>_<messageID>_<fileID>_" prefix is
@@ -216,11 +218,9 @@ func defaultOrganizeName(fileName string) string {
 	base = dupSuffix.ReplaceAllString(base, "")
 	base = strings.TrimSpace(base)
 	if base == "" {
-		// Nothing left to strip (a plain "123_456" name, or an empty input): fall back to
-		// the raw stem so the form is never prefilled with an empty required field.
-		if stem = strings.TrimSpace(stem); stem != "" {
-			return stem
-		}
+		// Nothing left after stripping the ID prefix and the collision marker: the file
+		// has no original name at all (Telegram gives untitled documents none), so ask for
+		// one instead of prefilling a meaningless "-1002265462358_13391_(1)".
 		return "未命名"
 	}
 	return base
