@@ -43,6 +43,16 @@ func applyConfigForm(base *config.Config, form url.Values) (*config.Config, []st
 	cfg.Bot.AllowedUserIDs = parseInt64List(&errs, "bot.allowed_user_ids", form.Get("bot.allowed_user_ids"))
 	cfg.Bot.AdminUserIDs = parseInt64List(&errs, "bot.admin_user_ids", form.Get("bot.admin_user_ids"))
 
+	// --- [organize] ---
+	// form.Has, not form.Get: a submission from a page that does not carry these fields
+	// must keep the current values instead of wiping them.
+	if form.Has("organize.path") {
+		cfg.Organize.Path = get("organize.path")
+	}
+	if form.Has("organize.template") {
+		cfg.Organize.Template = get("organize.template")
+	}
+
 	// --- [download] ---
 	cfg.Download.Threads = parseInt(&errs, "download.threads", get("download.threads"))
 	cfg.Download.FileConcurrency = parseInt(&errs, "download.file_concurrency", get("download.file_concurrency"))

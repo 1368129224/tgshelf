@@ -412,3 +412,82 @@ func TestOrganizeRejectsTraversalInForm(t *testing.T) {
 		t.Errorf("secret file disappeared: %v", err)
 	}
 }
+
+// TestConfigFormOrganizeSection checks that the panel exposes [organize] and that a bad
+// template is rejected before the file is touched.
+func TestConfigFormOrganizeSection(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := testConfig(t, dir, filepath.Join(dir, "downloads"))
+	ts := newTestServer(t, Options{ConfigPath: cfgPath})
+
+	resp, err := http.Get(ts.URL + "/config")
+	if err != nil {
+		t.Fatalf("GET /config: %v", err)
+	}
+	page := readAll(t, resp)
+	_ = resp.Body.Close()
+	if !strings.Contains(page, "organize.path") || !strings.Contains(page, "organize.template") {
+		t.Errorf("config page does not expose the [organize] section")
+	}
+
+	base := url.Values{
+		"bot_token":                 {"tok-123"},
+		"download_path":             {filepath.Join(dir, "downloads")},
+		"tags":                      {"video"},
+		"telegram.identity":         {"tdesktop"},
+		"telegram.session":          {"data/session.json"},
+		"bot.max_concurrency":       {"3"},
+		"download.threads":          {"4"},
+		"download.file_concurrency": {"2"},
+		"download.template":         {"{{ .FileName }}"},
+	}
+
+	// A broken template must be rejected by validation.
+	bad := url.Values{}
+	for k, v := range base {
+		bad[k] = v
+	}
+	bad.Set("organize.path", "./organized")
+	bad.Set("organize.template", "{{ .Stars }星")
+	resp2, err := http.PostForm(ts.URL+"/config", bad)
+	if err != nil {
+		t.Fatalf("POST /config (bad template): %v", err)
+	}
+	body2 := readAll(t, resp2)
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK || !strings.Contains(body2, "organize.template") {
+		t.Errorf("bad template was not rejected: status=%d", resp2.StatusCode)
+	}
+
+	// A valid one is written into the file.
+	good := url.Values{}
+	for k, v := range base {
+		good[k] = v
+	}
+	good.Set("organize.path", "/data/organized")
+	good.Set("organize.template", "{{ .Stars }}星-{{ .Tag }}-{{ .Name }}")
+
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp3, err := client.PostForm(ts.URL+"/config", good)
+	if err != nil {
+		t.Fatalf("POST /config: %v", err)
+	}
+	_ = resp3.Body.Close()
+	if resp3.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", resp3.StatusCode)
+	}
+
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, "[organize]") || !strings.Contains(text, "/data/organized") {
+		t.Errorf("[organize] not written:\n%s", text)
+	}
+	if !strings.Contains(text, "# keep me") {
+		t.Errorf("comments dropped by the config save:\n%s", text)
+	}
+}

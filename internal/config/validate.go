@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"text/template"
 )
 
 // Validate checks that the configuration is legal and returns the aggregated errors
@@ -60,6 +61,14 @@ func (c *Config) Validate() error {
 			if strings.Contains(tag, "..") {
 				errs = append(errs, fmt.Sprintf("tags: tag %q must not contain '..'", tag))
 			}
+		}
+	}
+
+	// organize.template must be a valid Go text/template, otherwise every "整理" click in
+	// the web panel would fail at runtime
+	if tpl := strings.TrimSpace(c.Organize.Template); tpl != "" {
+		if _, terr := template.New("organize").Parse(tpl); terr != nil {
+			errs = append(errs, fmt.Sprintf("organize.template: invalid template %q: %v", tpl, terr))
 		}
 	}
 

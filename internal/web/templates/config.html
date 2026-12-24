@@ -129,6 +129,22 @@
   </div>
 
   <div class="card">
+    <h2>[organize]</h2>
+
+    <div class="field">
+      <label for="organize.path">path</label>
+      <input type="text" id="organize.path" name="organize.path" value="{{.Cfg.Organize.Path}}" spellcheck="false">
+      <div class="hint">整理后的根目录（相对进程工作目录；容器内 ./organized 即 /organized，需要挂载）</div>
+    </div>
+
+    <div class="field">
+      <label for="organize.template">template</label>
+      <input type="text" id="organize.template" name="organize.template" value="{{.Cfg.Organize.Template}}" spellcheck="false">
+      <div class="hint">新文件名模板，可用 {{`{{ .Stars }}`}}（1-5）、{{`{{ .Tag }}`}}、{{`{{ .Name }}`}}；原扩展名自动保留</div>
+    </div>
+  </div>
+
+  <div class="card">
     <h2>[download]</h2>
 
     <div class="row">
