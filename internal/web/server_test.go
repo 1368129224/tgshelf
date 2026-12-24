@@ -389,6 +389,40 @@ func TestFormatHelpers(t *testing.T) {
 	}
 }
 
+// TestConfigCategoryHints locks the "?" next to every category heading: each section must
+// ship a button plus the tooltip it points at, otherwise a hint silently disappears.
+func TestConfigCategoryHints(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := testConfig(t, dir, filepath.Join(dir, "downloads"))
+	ts := newTestServer(t, Options{ConfigPath: cfgPath})
+
+	resp, err := http.Get(ts.URL + "/config")
+	if err != nil {
+		t.Fatalf("GET /config: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	body := readAll(t, resp)
+
+	if got := strings.Count(body, `class="q"`); got != 5 {
+		t.Errorf("hint buttons = %d, want 5 (one per category)", got)
+	}
+	for _, id := range []string{"tip-basic", "tip-telegram", "tip-bot", "tip-organize", "tip-download"} {
+		if !strings.Contains(body, `aria-describedby="`+id+`"`) {
+			t.Errorf("no hint button points at %q", id)
+		}
+		if !strings.Contains(body, `id="`+id+`" role="tooltip"`) {
+			t.Errorf("tooltip %q is missing", id)
+		}
+	}
+	// The organise hint documents the template placeholders, which must survive escaping.
+	if !strings.Contains(body, "{{ .Tag }}") {
+		t.Error("organize hint lost the template placeholders")
+	}
+}
+
 // --- helpers ---
 
 func mustMkdirAll(t *testing.T, path string) {

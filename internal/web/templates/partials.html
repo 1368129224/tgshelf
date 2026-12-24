@@ -408,12 +408,68 @@
     gap: 14px 20px;
     align-items: start;
   }
-  .cfg-layout .card > h2 { grid-column: 1 / -1; margin-bottom: 0; }
+  .cfg-layout .card > h2 { grid-column: 1 / -1; margin-bottom: 0; position: relative; display: flex; align-items: center; gap: 8px; }
   .cfg-layout .card > .hint { grid-column: 1 / -1; margin-top: 0; }
   .cfg-layout .field, .cfg-layout .check { margin-bottom: 0; }
   /* .row used to pair two fields with flex; inside the grid its children become cells. */
   .cfg-layout .row { display: contents; }
   .cfg-layout textarea { min-height: 92px; }
+
+  /* "?" next to a category heading: explains what that group of settings does.
+     CSS only (hover / keyboard focus), so it needs no JavaScript. */
+  .q {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: help;
+  }
+  .q:hover, .q:focus-visible { color: var(--accent); border-color: var(--accent); background: var(--accent-weak); filter: none; }
+  /* .q is deliberately not positioned: anchoring the tip to the heading keeps it left
+     aligned with the title instead of hanging off the small circle. */
+  .q-tip {
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 40;
+    width: min(380px, calc(100vw - 48px));
+    margin-top: 6px;
+    padding: 9px 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: var(--shadow);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.65;
+    text-align: left;
+    white-space: normal;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-2px);
+    transition: opacity .12s, transform .12s;
+  }
+  /* Bridge the gap between the circle and the tip, so moving the pointer down to read it
+     does not close it. */
+  .q-tip::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
+  .q:hover .q-tip, .q:focus-visible .q-tip, .q-tip:hover {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+  }
   @media (min-width: 900px) {
     .cfg-layout .field:has(textarea) { grid-column: span 2; }
   }

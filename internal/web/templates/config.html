@@ -26,7 +26,7 @@
 <form method="post" action="/config" id="config-form">
 
   <div class="card" id="sec-basic">
-    <h2>基础</h2>
+    <h2>基础<button type="button" class="q" aria-label="基础：配置项作用" aria-describedby="tip-basic">?<span class="q-tip" id="tip-basic" role="tooltip">机器人身份与文件落盘位置。bot_token 决定哪个 bot 收发消息；download_path 是所有下载文件的根目录；tags 是根目录下按标签分的子目录；proxy_url 让 Telegram 走代理；debug 打开详细日志。改完需重启 tgshelf。</span></button></h2>
 
     <div class="field">
       <label for="bot_token">bot_token</label>
@@ -59,7 +59,7 @@
   </div>
 
   <div class="card" id="sec-telegram">
-    <h2>[telegram]</h2>
+    <h2>[telegram]<button type="button" class="q" aria-label="telegram：配置项作用" aria-describedby="tip-telegram">?<span class="q-tip" id="tip-telegram" role="tooltip">登录身份与会话。identity = tdesktop 复用官方 Telegram Desktop 凭据，custom 则用下面的 api_id / api_hash；session 是登录后的会话文件（相对路径以配置文件所在目录为基准）；device_model / system_version / app_version / lang_pack 是设备指纹，留空就按 identity 自动选。</span></button></h2>
 
     <div class="field">
       <label for="telegram.identity">identity</label>
@@ -117,7 +117,7 @@
   </div>
 
   <div class="card" id="sec-bot">
-    <h2>[bot]</h2>
+    <h2>[bot]<button type="button" class="q" aria-label="bot：配置项作用" aria-describedby="tip-bot">?<span class="q-tip" id="tip-bot" role="tooltip">谁能用 bot、能同时跑多少。max_concurrency 是同时进行的下载任务数；allowed_user_ids 是白名单（留空 = 不限制）；admin_user_ids 可以执行 /login /logout /sync /show_config。</span></button></h2>
 
     <div class="field">
       <label for="bot.max_concurrency">max_concurrency</label>
@@ -139,7 +139,7 @@
   </div>
 
   <div class="card" id="sec-organize">
-    <h2>[organize]</h2>
+    <h2>[organize]<button type="button" class="q" aria-label="organize：配置项作用" aria-describedby="tip-organize">?<span class="q-tip" id="tip-organize" role="tooltip">面板「整理」动作的规则。path 是整理后文件的根目录（容器内 ./organized 即 /organized，必须挂载，否则容器重建就丢）；template 是新文件名模板，可用 {{`{{ .Stars }}`}}、{{`{{ .Tag }}`}}、{{`{{ .Name }}`}}，原扩展名自动保留。</span></button></h2>
 
     <div class="field">
       <label for="organize.path">path</label>
@@ -155,7 +155,7 @@
   </div>
 
   <div class="card" id="sec-download">
-    <h2>[download]</h2>
+    <h2>[download]<button type="button" class="q" aria-label="download：配置项作用" aria-describedby="tip-download">?<span class="q-tip" id="tip-download" role="tooltip">下载内核的行为。threads 是单文件并发分片数，file_concurrency 是单任务内并发文件数；template 决定落盘文件名；include / exclude / kinds / min_size / max_size 过滤要下什么；skip_same / rewrite_ext / desc / takeout / keep_parts / cache_dialogs_hours 是行为开关。</span></button></h2>
 
     <div class="row">
       <div class="field">
@@ -282,6 +282,14 @@
   }
   window.addEventListener('scroll', spy, { passive: true });
   spy();
+
+  // Esc closes an open category hint: the tip is driven by :hover / :focus-visible, so
+  // dropping focus is what hides it.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var a = document.activeElement;
+    if (a && a.classList && a.classList.contains('q')) a.blur();
+  });
 })();
 </script>
 {{template "foot" .}}
