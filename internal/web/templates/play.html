@@ -1,0 +1,28 @@
+{{template "head" .}}
+<h1>{{.Name}}</h1>
+<p class="sub">{{bytes .Size}} · {{.ModTime}} · <a href="/files?path={{.DirRel}}">返回目录</a></p>
+
+<div class="card">
+  {{if eq .Kind "video"}}
+  <video class="player" controls autoplay playsinline preload="metadata" src="/files/raw?path={{.RelPath}}">
+    浏览器无法播放这个视频，请下载后本地播放。
+  </video>
+  {{else}}
+  <audio class="player-audio" controls autoplay preload="metadata" src="/files/raw?path={{.RelPath}}">
+    浏览器无法播放这个音频，请下载后本地播放。
+  </audio>
+  {{end}}
+</div>
+
+<p class="muted">
+  浏览器只认常见编码（视频 mp4/h264、webm；音频 mp3/aac/ogg/flac）。
+  mkv/avi 等容器可能只出声音或直接黑屏，这种情况请
+  <a href="/files/download?path={{.RelPath}}">下载原文件</a> 本地播放。
+</p>
+
+<div class="actions">
+  <a href="/files/download?path={{.RelPath}}"><button type="button">下载原文件</button></a>
+  <a href="/files/organize?path={{.RelPath}}"><button type="button">整理</button></a>
+  <a href="/files?path={{.DirRel}}">返回目录</a>
+</div>
+{{template "foot" .}}

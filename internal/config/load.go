@@ -207,6 +207,15 @@ min_size = 0
 max_size = 0
 # Allowed media kinds (video/audio/voice/photo/document/sticker/gif; empty = all)
 kinds = []
+
+[organize]
+# Root directory the web panel's "整理" action moves files into (relative to the process
+# working directory, like download_path; inside the container "./organized" is /organized).
+# It must be writable by the container user - mount it in docker-compose.
+path = "./organized"
+# File name rule. Fields: {{ .Stars }} (1-5), {{ .Tag }}, {{ .Name }}.
+# The original extension is appended automatically.
+template = '{{ .Stars }}星-{{ .Tag }}-{{ .Name }}'
 `
 
 // WriteDefault writes the commented default configuration to the given path.

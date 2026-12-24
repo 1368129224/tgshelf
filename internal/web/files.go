@@ -25,6 +25,7 @@ type Entry struct {
 	IsDir   bool
 	Size    int64
 	ModTime time.Time
+	Media   string // "video" / "audio" when the file can be played in the browser
 }
 
 // Crumb is one step of the breadcrumb navigation.
@@ -112,6 +113,7 @@ func ListDir(root, rel string) (*Listing, error) {
 			ModTime: info.ModTime(),
 		}
 		if !e.IsDir {
+			e.Media = MediaKind(name)
 			l.Files++
 			l.TotalSize += e.Size
 		}

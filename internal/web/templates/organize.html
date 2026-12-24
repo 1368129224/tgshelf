@@ -1,0 +1,63 @@
+{{template "head" .}}
+<h1>整理</h1>
+<p class="sub">重命名并移动到整理目录 · {{bytes .Size}}</p>
+
+{{if .Errors}}
+<div class="banner err">整理失败：
+  <ul>
+    {{range .Errors}}<li>{{.}}</li>{{end}}
+  </ul>
+</div>
+{{end}}
+
+<form method="post" action="/files/organize">
+  <input type="hidden" name="path" value="{{.SourceRel}}">
+
+  <div class="card">
+    <h2>原文件</h2>
+    <div class="field">
+      <label>路径</label>
+      <div class="hint"><code>{{.SourceRel}}</code></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>新文件名</h2>
+
+    <div class="field">
+      <label for="stars">星级</label>
+      <select id="stars" name="stars">
+        {{range .StarsList}}
+        {{if eq . $.Stars}}<option value="{{.}}" selected>{{.}} 星</option>{{else}}<option value="{{.}}">{{.}} 星</option>{{end}}
+        {{end}}
+      </select>
+      <div class="hint">1-5 星，写进文件名最前面</div>
+    </div>
+
+    <div class="field">
+      <label for="tag">tag</label>
+      <input type="text" id="tag" name="tag" value="{{.Tag}}" spellcheck="false" required>
+      <div class="hint">分类标签，例如 抄底；默认取文件所在的目录名</div>
+    </div>
+
+    <div class="field">
+      <label for="name">名字</label>
+      <input type="text" id="name" name="name" value="{{.Name}}" spellcheck="false" required>
+      <div class="hint">标题，例如 美女逛超市；默认取去掉频道/消息 ID 前缀的原文件名</div>
+    </div>
+
+    <div class="field">
+      <label>目标</label>
+      <div class="hint">
+        目录：<code>{{.DestRoot}}</code><br>
+        模板：<code>{{.Template}}</code>（原扩展名自动保留）
+      </div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button type="submit">整理并移动</button>
+    <a href="/files?path={{.DirRel}}">取消</a>
+  </div>
+</form>
+{{template "foot" .}}

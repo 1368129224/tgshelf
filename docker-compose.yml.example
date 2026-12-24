@@ -12,8 +12,11 @@ services:
     stop_grace_period: 30s
     environment:
       - TZ=Asia/Shanghai
-      # Web panel (optional, see docs/web.md). Enable with the command below and drop the
-      # ":ro" from the config mount so the panel can write to it.
+      # Web panel (optional, see docs/web.md). Enable with the command below.
+      # Note: the panel writes the config back atomically, which needs the WHOLE config
+      # directory mounted (a single-file mount makes the temp file land in / and fail):
+      #   volumes: ["./config:/config", "./data:/config/data"]
+      # and then -config /config/tgshelf_config.toml, session = "data/session.json".
       # - TGSHELF_WEB_PASSWORD=change-me
     # command: ["-config", "/tgshelf_config.toml", "-web", "-web-addr", "0.0.0.0:8099"]
     # ports:
@@ -25,10 +28,12 @@ services:
       - ./data:/data
       # Download directory (finished files and .parts temp chunks)
       - ./downloads:/downloads
+      # Organize directory (target of the web panel's "整理" action; [organize] path = /organized)
+      - ./organized:/organized
     # To reach a proxy listening on the host's 127.0.0.1, use host.docker.internal:
     #   proxy_url = "socks5://host.docker.internal:1080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # Permissions: the container runs as nonroot (uid:gid 65532:65532), so the host
     # mount points must be writable by that uid. Run this before starting:
-    #   mkdir -p data downloads && chown -R 65532:65532 data downloads
+    #   mkdir -p data downloads organized && chown -R 65532:65532 data downloads organized

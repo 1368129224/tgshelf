@@ -75,6 +75,18 @@
 | `max_size` | int64 | `0` | 文件大小上限（字节）。`<=0` 表示不限制；超过它的文件直接跳过 |
 | `kinds` | string 数组 | `[]` | 允许的媒体类型：`video` / `audio` / `voice` / `photo` / `document` / `sticker` / `gif`。留空 = 全部；写错的值会在解析时报错（不静默忽略） |
 
+## `[organize]` —— 整理目录与命名规则
+
+Web 面板「整理」动作（重命名 + 移动）的目标与规则。
+
+| 键 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `path` | string | `"./organized"` | 整理后的根目录。相对路径相对**进程工作目录**展开（和 `download_path` 一样；容器内即 `/organized`）。**用 Docker 时必须把它挂进来**，否则文件落在容器层里 |
+| `template` | string | `'{{ .Stars }}星-{{ .Tag }}-{{ .Name }}'` | 新文件名模板（Go `text/template`）。可用字段：`{{ .Stars }}`（1-5）、`{{ .Tag }}`、`{{ .Name }}`。原扩展名自动追加（模板里已带同扩展名时不重复）。留空用默认 |
+
+渲染结果会过 `naming.Sanitize`（去掉 `/ \ : * ? " < > |` 与控制字符），所以 tag/名字里写不出目录层级。
+目标重名不覆盖，自动避让为 `名字 (1).ext`。
+
 ### 并发怎么叠加
 
 ```
@@ -177,6 +189,10 @@ lang_pack = ""
 max_concurrency = 3
 allowed_user_ids = [123456789]
 admin_user_ids = [123456789]
+
+[organize]
+path = "./organized"
+template = '{{ .Stars }}星-{{ .Tag }}-{{ .Name }}'
 
 [download]
 threads = 4

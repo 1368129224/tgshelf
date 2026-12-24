@@ -36,6 +36,9 @@ type Options struct {
 	// the download kernel does). It exists for the -web-only mode, which often runs on the
 	// host while the config still holds the container path (e.g. /downloads).
 	DownloadRoot string
+	// OrganizeRoot overrides the target directory of the "整理" action. Empty means "use
+	// the config's organize.path".
+	OrganizeRoot string
 	// Logger receives request errors; nil means no logging.
 	Logger *zap.Logger
 }
@@ -89,6 +92,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /config", s.handleConfigPost)
 	s.mux.HandleFunc("GET /files", s.handleFiles)
 	s.mux.HandleFunc("GET /files/download", s.handleDownload)
+	s.mux.HandleFunc("GET /files/raw", s.handleRaw)
+	s.mux.HandleFunc("GET /files/play", s.handlePlay)
+	s.mux.HandleFunc("GET /files/organize", s.handleOrganizeGet)
+	s.mux.HandleFunc("POST /files/organize", s.handleOrganizePost)
 }
 
 // requireAuth wraps h with HTTP basic auth. Comparison is constant-time so a wrong
@@ -203,6 +210,7 @@ type filesView struct {
 	Root    string
 	Listing *Listing
 	Err     string
+	Moved   string // name of the file just organised, for the success banner
 }
 
 // handleFiles renders the download directory browser.
@@ -226,6 +234,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 
 	s.render(w, http.StatusOK, "files.html", filesView{
 		Title: "文件", Root: root, Listing: listing,
+		Moved: r.URL.Query().Get("moved"),
 	})
 }
 

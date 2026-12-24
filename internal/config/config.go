@@ -16,6 +16,20 @@ type Config struct {
 	Telegram TelegramConfig `toml:"telegram"`
 	Bot      BotConfig      `toml:"bot"`
 	Download DownloadConfig `toml:"download"`
+	Organize OrganizeConfig `toml:"organize"`
+}
+
+// OrganizeConfig corresponds to the [organize] section: where the web panel's "整理"
+// action moves a file to, and how it renames it.
+type OrganizeConfig struct {
+	// Path is the root directory the organised files are moved into. A relative path
+	// resolves against the process working directory, like download_path (inside the
+	// container the working directory is /, so "./organized" is /organized).
+	Path string `toml:"path"`
+	// Template is the Go text/template used for the new file name. Available fields:
+	// {{ .Stars }} (1-5), {{ .Tag }}, {{ .Name }}. The original extension is appended
+	// automatically. Empty means the built-in "<stars>星-<tag>-<name>".
+	Template string `toml:"template"`
 }
 
 // TelegramConfig corresponds to the [telegram] section.
@@ -115,6 +129,10 @@ func defaults() *Config {
 			MaxConcurrency: 3,
 			AllowedUserIDs: []int64{},
 			AdminUserIDs:   []int64{},
+		},
+		Organize: OrganizeConfig{
+			Path:     "./organized",
+			Template: "{{ .Stars }}星-{{ .Tag }}-{{ .Name }}",
 		},
 		Download: DownloadConfig{
 			Threads:           4,

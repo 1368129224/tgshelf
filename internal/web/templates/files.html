@@ -5,6 +5,9 @@
 {{if .Err}}
 <div class="banner err">{{.Err}}</div>
 {{end}}
+{{if .Moved}}
+<div class="banner ok">已整理并移动为：<code>{{.Moved}}</code></div>
+{{end}}
 
 {{if .Listing}}
 <div class="crumbs">
@@ -19,6 +22,7 @@
         <th>名称</th>
         <th class="num">大小</th>
         <th class="time">修改时间</th>
+        <th class="ops">操作</th>
       </tr>
     </thead>
     <tbody>
@@ -27,6 +31,7 @@
         <td><a href="/files?path={{.Listing.ParentRel}}">../</a></td>
         <td class="num">-</td>
         <td class="time">-</td>
+        <td class="ops"></td>
       </tr>
       {{end}}
       {{range .Listing.Entries}}
@@ -35,14 +40,21 @@
         <td class="dir"><a href="/files?path={{.RelPath}}">{{.Name}}</a></td>
         <td class="num">-</td>
         {{else}}
-        <td class="file"><a href="/files/download?path={{.RelPath}}">{{.Name}}</a></td>
+        <td class="file">
+          {{if .Media}}<a href="/files/play?path={{.RelPath}}">{{.Name}}</a>{{else}}<a href="/files/download?path={{.RelPath}}">{{.Name}}</a>{{end}}
+        </td>
         <td class="num">{{bytes .Size}}</td>
         {{end}}
         <td class="time">{{time .ModTime}}</td>
+        <td class="ops">
+          {{if and (not .IsDir) .Media}}<a href="/files/play?path={{.RelPath}}">▶ 播放</a>{{end}}
+          {{if not .IsDir}}<a href="/files/download?path={{.RelPath}}">下载</a>{{end}}
+          {{if not .IsDir}}<a href="/files/organize?path={{.RelPath}}">整理</a>{{end}}
+        </td>
       </tr>
       {{end}}
       {{if not .Listing.Entries}}
-      <tr><td colspan="3" class="empty">这个目录是空的</td></tr>
+      <tr><td colspan="4" class="empty">这个目录是空的</td></tr>
       {{end}}
     </tbody>
   </table>

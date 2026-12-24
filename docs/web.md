@@ -63,6 +63,55 @@ tgshelf 自带一个轻量管理面板，用来**在浏览器里改配置**和**
   面板读不到下载根目录以外的任何文件。
 - 下载目录还不存在时（还没下载过任何东西）显示提示，不是报错页。
 
+### `/files/play` —— 内嵌播放
+
+视频/音频文件点名字（或行尾的「▶ 播放」）进入播放页：
+
+- 视频用 `<video>`，音频用 `<audio>`，流走 `/files/raw`（`Content-Disposition: inline` +
+  精确 MIME + `Range`，所以拖动进度条和断点续播都可用）。
+- 能识别的容器：视频 `mp4 / m4v / webm / mov / mkv / ts`，音频 `mp3 / m4a / aac / ogg /
+  oga / opus / flac / wav`。其它文件没有播放按钮，直接是下载链接。
+- 浏览器只认常见编码：mp4（h264/aac）和 webm 最稳；mkv/avi 之类可能只有声音或黑屏，播放页
+  底部有「下载原文件」的提示和按钮。
+
+### `/files/organize` —— 整理（重命名 + 移动到整理目录）
+
+列表里每个文件都有「整理」按钮，打开一个预填好的表单：
+
+| 字段 | 预填值 | 说明 |
+|---|---|---|
+| 星级 | `4` | 1–5，写进文件名最前面 |
+| tag | 文件所在的标签目录名（`video` / `music` / …，根目录时是 `未分类`） | 分类标签，例如 `抄底` |
+| 名字 | 原文件名去掉 `<频道ID>_<消息ID>_<文件ID>_` 前缀、去掉扩展名 | 标题，例如 `美女逛超市` |
+
+提交后文件被**重命名并移动**到 `[organize] path` 指定的目录（默认 `./organized`，容器内即
+`/organized`）：
+
+```
+下载根/video/-1001863711228_48_6138715775020678104.mp4
+        → 整理根/4星-抄底-美女逛超市.mp4
+```
+
+规则要点：
+
+- 文件名由 `[organize] template` 渲染，默认 `{{ .Stars }}星-{{ .Tag }}-{{ .Name }}`，原扩展名
+  自动保留（模板里已经带了同名扩展名时不会重复加）。
+- 星级、tag、名字都会过 `naming.Sanitize`，模板输出还会再过一遍，所以 tag/名字里写 `../`
+  或 `/` 不会创建目录层级、更不会跑出整理目录。
+- 目标已存在同名文件时不覆盖，自动避让为 `4星-抄底-美女逛超市 (1).mp4`。
+- 源文件路径同样走 `naming.SafeJoin`，`?path=../../etc/passwd` 这类请求会被拒绝。
+- 同一文件系统内是 `rename`；跨文件系统（整理目录挂在别的盘）时自动退化为「复制 + 删除源文件」，
+  复制用 `O_EXCL`，不会覆盖已存在的目标。
+- 权限与下载内核保持一致：文件 `0600`，新建目录 `0700`。
+- 整理后文件就不在下载目录里了，`/files` 立刻看不到它（在整理目录里）。
+
+**整理目录必须挂载进容器**（否则文件会落到容器内的 `/organized`，容器重建就没了）：
+
+```yaml
+    volumes:
+      - /mnt/zero/nsfw/download/tgshelf-organized:/organized
+```
+
 ## 在 Docker 部署里启用
 
 配置在容器里是只读挂载的（`./config/tgshelf_config.toml:/tgshelf_config.toml:ro`），
@@ -79,10 +128,15 @@ services:
     ports:
       - "127.0.0.1:8099:8099"        # 只绑宿主机回环，外部访问走反代
     volumes:
-      - ./config/tgshelf_config.toml:/tgshelf_config.toml      # 去掉 :ro，面板才能写
-      - ./data:/data
+      - ./config:/config                                        # 整目录挂载，面板才能原子写回
+      - ./data:/config/data                                     # session / state / 日志
       - /mnt/zero/nsfw/download/tgshelf:/downloads
+      - /mnt/zero/nsfw/download/tgshelf-organized:/organized    # 整理目录，也要挂进来
 ```
+
+（这里用的是整目录挂载 `./config:/config`：面板保存时要在配置文件同目录建临时文件做原子替换，
+只挂单个文件的话临时文件会落到容器根 `/`，uid 1000 写不进去，保存必失败。配置里
+`session = "data/session.json"` 是相对配置文件目录解析的，所以 data 挂在 `/config/data`。）
 
 注意容器以 uid `65532` 运行，配置文件与它所在目录要对它可写
 （`sudo chown 65532:65532 config/tgshelf_config.toml`）。

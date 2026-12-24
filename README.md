@@ -139,6 +139,9 @@ browser** and **browse the download directory**:
   keys and every line whose value did not change**; restart tgshelf to apply.
 - `/files`: browse `download_path` (size, mtime, breadcrumbs, click to download), with
   `SafeJoin` guarding against path traversal.
+- `/files/play`: inline `<video>`/`<audio>` playback (`/files/raw`, Range-capable).
+- `/files/organize`: rename to `x星-tag-名字` (`{{ .Stars }}星-{{ .Tag }}-{{ .Name }}`) and
+  move into `[organize] path` (default `./organized`; mount it in Docker).
 - Without `-web-password` the panel is unauthenticated and shows the token in plain text,
   hence the loopback default. Put it behind a reverse proxy with TLS when exposing it.
 

@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (env `TGSHELF_WEB_PASSWORD`), `-web-addr` (env `TGSHELF_WEB_ADDR`), `-web-user` and
   `-web-download` (env `TGSHELF_WEB_DOWNLOAD`) to browse a directory other than the one in
   the config. Default listen address is loopback (`127.0.0.1:8099`).
+- **Inline media playback** — `/files/play` renders a `<video>`/`<audio>` element backed by
+  `/files/raw` (inline disposition, exact MIME type, `Range` support for seeking); the file
+  list only offers the player for containers a browser can usually decode.
+- **File organising** — `/files/organize` renames a file to `x星-tag-名字` (configurable
+  `[organize] template`, default `{{ .Stars }}星-{{ .Tag }}-{{ .Name }}`) and moves it into
+  `[organize] path` (default `./organized`), with sanitised tag/title, collision-safe
+  naming (`name (1).ext`), `SafeJoin` on the source and a copy+remove fallback across
+  filesystems.
 
 ### Fixed
 
