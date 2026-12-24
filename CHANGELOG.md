@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Web management panel (`-web` / `-web-only`)** — a dependency-free panel (Go standard
+  library only: `net/http` method+path routing, `html/template`, templates embedded in the
+  binary) with two pages: a config editor that validates the form and writes values back
+  into the TOML **in place** (comments, unknown keys and unchanged lines survive), and a
+  browser for `download_path` (size, mtime, breadcrumbs, click-to-download with `Range`
+  support, `SafeJoin` traversal guard). Optional HTTP basic auth via `-web-password`
+  (env `TGSHELF_WEB_PASSWORD`), `-web-addr` (env `TGSHELF_WEB_ADDR`), `-web-user` and
+  `-web-download` (env `TGSHELF_WEB_DOWNLOAD`) to browse a directory other than the one in
+  the config. Default listen address is loopback (`127.0.0.1:8099`).
+
+### Fixed
+
+- `tgshelf_config.toml` default template and `docs/configuration.md` now document
+  `download.min_size`, `download.max_size` and `download.kinds`, which were missing since
+  they were added to the loader.
+
 ## [2.1.0] — 2026-11-24
 
 ### Added

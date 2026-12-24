@@ -1,0 +1,53 @@
+{{template "head" .}}
+<h1>文件</h1>
+<p class="sub">下载目录：<code>{{.Root}}</code></p>
+
+{{if .Err}}
+<div class="banner err">{{.Err}}</div>
+{{end}}
+
+{{if .Listing}}
+<div class="crumbs">
+  <a href="/files">根目录</a>
+  {{range .Listing.Parts}}<span class="sep">/</span><a href="/files?path={{.RelPath}}">{{.Name}}</a>{{end}}
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr>
+        <th>名称</th>
+        <th class="num">大小</th>
+        <th class="time">修改时间</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{if .Listing.RelPath}}
+      <tr>
+        <td><a href="/files?path={{.Listing.ParentRel}}">../</a></td>
+        <td class="num">-</td>
+        <td class="time">-</td>
+      </tr>
+      {{end}}
+      {{range .Listing.Entries}}
+      <tr>
+        {{if .IsDir}}
+        <td class="dir"><a href="/files?path={{.RelPath}}">{{.Name}}</a></td>
+        <td class="num">-</td>
+        {{else}}
+        <td class="file"><a href="/files/download?path={{.RelPath}}">{{.Name}}</a></td>
+        <td class="num">{{bytes .Size}}</td>
+        {{end}}
+        <td class="time">{{time .ModTime}}</td>
+      </tr>
+      {{end}}
+      {{if not .Listing.Entries}}
+      <tr><td colspan="3" class="empty">这个目录是空的</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+
+<p class="muted">{{.Listing.Files}} 个文件 · 共 {{bytes .Listing.TotalSize}}</p>
+{{end}}
+{{template "foot" .}}

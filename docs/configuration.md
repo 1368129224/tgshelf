@@ -71,6 +71,9 @@
 | `desc` | bool | `false` | **预留字段，当前版本不生效** |
 | `include` | string 数组 | `[]` | **预留字段，当前版本不生效**（扩展名白名单） |
 | `exclude` | string 数组 | `[]` | **预留字段，当前版本不生效**（扩展名黑名单） |
+| `min_size` | int64 | `0` | 文件大小下限（字节）。`<=0` 表示不限制；小于它的文件直接跳过 |
+| `max_size` | int64 | `0` | 文件大小上限（字节）。`<=0` 表示不限制；超过它的文件直接跳过 |
+| `kinds` | string 数组 | `[]` | 允许的媒体类型：`video` / `audio` / `voice` / `photo` / `document` / `sticker` / `gif`。留空 = 全部；写错的值会在解析时报错（不静默忽略） |
 
 ### 并发怎么叠加
 
@@ -183,6 +186,14 @@ takeout = false
 template = '{{ .DialogID }}_{{ .MessageID }}_{{ filenamify .FileName }}'
 keep_parts = false
 cache_dialogs_hours = 6
+min_size = 0
+max_size = 0
+kinds = []
 ```
 
 改了配置要**重启进程**才生效（配置是只读输入，运行期不回写文件）。
+
+## 在浏览器里改配置
+
+内置 Web 面板可以直接编辑这份配置并浏览下载目录，保存时按上面的规则校验，写回时保留
+注释与未知键。详见 [docs/web.md](web.md)。

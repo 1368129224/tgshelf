@@ -201,6 +201,12 @@ template = '{{ .DialogID }}_{{ .MessageID }}_{{ filenamify .FileName }}'
 keep_parts = false
 # Dialog cache TTL in hours; 0 or negative = built-in default of 6 hours
 cache_dialogs_hours = 6
+# Minimum file size in bytes (<=0 means no limit)
+min_size = 0
+# Maximum file size in bytes (<=0 means no limit)
+max_size = 0
+# Allowed media kinds (video/audio/voice/photo/document/sticker/gif; empty = all)
+kinds = []
 `
 
 // WriteDefault writes the commented default configuration to the given path.

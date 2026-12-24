@@ -37,7 +37,9 @@ func run(args []string) error {
 	fset := flag.NewFlagSet("tgshelf", flag.ContinueOnError)
 	fset.Usage = func() {
 		_, _ = fmt.Fprintf(fset.Output(), "tgshelf (Telegram Shelf) - a self-hosted Telegram media archiver bot.\n"+
-			"Downloads the media behind t.me links to local storage by tag, with a built-in MTProto client, no Python or external download tool needed.\n\nUsage:\n  tgshelf [options]\n  tgshelf -login [-config X]\n  tgshelf -resolve <t.me link> [-resolve <link2> ...] [-config X]\n  tgshelf -download <t.me link> [-download <link2> ...] [-to dir] [-tag name] [-threads N] [-file-concurrency N] [-keep-parts] [-chunk-bytes bytes] [-config X]\n  tgshelf -sessions [-config X]\n  tgshelf -health [-config X]\n\nOptions:\n")
+			"Downloads the media behind t.me links to local storage by tag, with a built-in MTProto client, no Python or external download tool needed.\n\nUsage:\n  tgshelf [options]\n  tgshelf -login [-config X]\n  tgshelf -resolve <t.me link> [-resolve <link2> ...] [-config X]\n  tgshelf -download <t.me link> [-download <link2> ...] [-to dir] [-tag name] [-threads N] [-file-concurrency N] [-keep-parts] [-chunk-bytes bytes] [-config X]\n  tgshelf -sessions [-config X]\n  tgshelf -health [-config X]\n"+
+			"  tgshelf -web [-web-addr host:port] [-web-password X] [-config X]\n"+
+			"  tgshelf -web-only [-web-addr host:port] [-web-password X] [-config X]\n\nOptions:\n")
 		fset.PrintDefaults()
 	}
 
@@ -49,6 +51,12 @@ func run(args []string) error {
 	resolveMode := &resolveLinks{}
 	fset.Var(resolveMode, "resolve", "resolve t.me links and print a media report; repeat the flag or separate links with commas")
 	sessionsMode := fset.Bool("sessions", false, "list the active sessions of the current account (to check whether the PC client was logged out server-side)")
+	webMode := fset.Bool("web", false, "enable the built-in web panel (config editor + download browser) next to the bot")
+	webOnlyMode := fset.Bool("web-only", false, "run only the built-in web panel, without starting the bot")
+	webAddrFlag := fset.String("web-addr", "", "web panel listen address (default 127.0.0.1:8099; env TGSHELF_WEB_ADDR)")
+	webUserFlag := fset.String("web-user", "", "web panel basic auth user (default admin; only used when a password is set)")
+	webPasswordFlag := fset.String("web-password", "", "web panel basic auth password (env TGSHELF_WEB_PASSWORD); empty disables auth")
+	webDownloadFlag := fset.String("web-download", "", "directory the web panel browses (default: the config's download_path; env TGSHELF_WEB_DOWNLOAD)")
 	downloadMode := &downloadArgs{}
 	fset.Var(downloadMode, "download", "download the media behind t.me links to disk; repeat the flag or separate links with commas")
 	fset.StringVar(&downloadMode.to, "to", "", "download target directory (defaults to config download_path)")
@@ -82,6 +90,14 @@ func run(args []string) error {
 	}
 	if *sessionsMode && (len(resolveMode.urls) > 0 || len(downloadMode.urls) > 0) {
 		return errors.New("-sessions cannot be combined with -resolve/-download")
+	}
+	if *webOnlyMode && (len(resolveMode.urls) > 0 || len(downloadMode.urls) > 0 || *loginMode || *sessionsMode || *healthMode) {
+		return errors.New("-web-only cannot be combined with -login/-resolve/-download/-sessions/-health")
+	}
+	if *webOnlyMode {
+		// The panel does not validate the config: fixing a broken config is exactly what it
+		// is for, so a file that fails to load must still let the panel start.
+		return runWebOnly(*configPath, webAddr(*webAddrFlag), *webUserFlag, webPassword(*webPasswordFlag), webDownloadRoot(*webDownloadFlag))
 	}
 	if *sessionsMode {
 		cfg, err := loadConfig(*configPath)
@@ -151,6 +167,12 @@ func run(args []string) error {
 		zap.String("bot_token", maskToken(cfg.BotToken)),
 		zap.String("download_path", cfg.DownloadPath),
 	)
+
+	// Optional web panel: it runs in the background under the same context, so SIGINT/
+	// SIGTERM shuts both the bot and the panel down. A panel failure never stops the bot.
+	if *webMode {
+		startWebPanel(ctx, *configPath, webAddr(*webAddrFlag), *webUserFlag, webPassword(*webPasswordFlag), webDownloadRoot(*webDownloadFlag), logger)
+	}
 
 	// Step 5: single-instance lock, so two processes never share the same Telegram session.
 	lockPath := filepath.Join(dataDir, "session.lock")

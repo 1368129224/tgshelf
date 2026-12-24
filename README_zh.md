@@ -120,6 +120,22 @@ cp tgshelf_config.toml.example tgshelf_config.toml # 然后改 bot_token / admin
 完整参数见 `./tgshelf -h`（`-to`、`-tag`、`-threads`、`-file-concurrency`、`-keep-parts`、
 `-chunk-bytes`、`-keep-session`）。
 
+## Web 管理面板
+
+内置一个只用标准库实现的轻量面板，用来**在浏览器里改配置**和**浏览下载目录**：
+
+```bash
+./tgshelf -config tgshelf_config.toml -web-only          # 只开面板，不开 bot（默认 127.0.0.1:8099）
+./tgshelf -config tgshelf_config.toml -web               # bot 照常跑，面板在后台同进程
+./tgshelf -config tgshelf_config.toml -web -web-password 'change-me' -web-addr 0.0.0.0:8099
+```
+
+- `/config`：表单改配置，保存前跑校验，写回时**保留注释、未知键与值没变的行**（不会整文件重写）；保存后需重启生效。
+- `/files`：浏览 `download_path` 下的目录与文件（大小、修改时间、面包屑、点击下载），路径经 `SafeJoin` 防穿越。
+- 不设 `-web-password` 时**无鉴权且明文显示 token**，所以默认只监听回环地址；对外暴露请设密码 + 反代 TLS。
+
+细节与 Docker 部署写法：[docs/web.md](docs/web.md)。
+
 ## 配置
 
 配置文件是 `tgshelf_config.toml`，支持环境变量覆盖：
@@ -156,6 +172,7 @@ downloads/<标签>/.parts/<文件>.state  分片位图与元数据
 | 文档 | 内容 |
 |---|---|
 | [docs/configuration.md](docs/configuration.md) | 全部配置项、默认值与约束 |
+| [docs/web.md](docs/web.md) | Web 管理面板：改配置、浏览下载目录、Docker 里怎么开 |
 | [docs/login.md](docs/login.md) | `api_id`/`api_hash` 申请、`/login` 流程、2FA、session 处理 |
 | [docs/faq.md](docs/faq.md) | `FLOOD_WAIT`、私有频道、下载慢、磁盘满 |
 | [docs/architecture.md](docs/architecture.md) | 分层、数据流、并发与恢复机制 |

@@ -1,0 +1,348 @@
+package web
+
+import (
+	"crypto/subtle"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/1368129224/tgshelf/internal/config"
+)
+
+// templateFS holds the panel's HTML. Embedding keeps the binary self-contained: no
+// asset directory to ship, no build step, no external CDN at runtime.
+//
+//go:embed templates/*.html
+var templateFS embed.FS
+
+// Options configures the panel.
+type Options struct {
+	// ConfigPath is the TOML file the panel reads and rewrites (required).
+	ConfigPath string
+	// User and Password enable HTTP basic auth when Password is non-empty. Empty means
+	// the panel is unauthenticated, which is why the default listen address is loopback.
+	User     string
+	Password string
+	// DownloadRoot overrides the directory the file browser shows. Empty means "use the
+	// config's download_path" (resolved against the process working directory, exactly as
+	// the download kernel does). It exists for the -web-only mode, which often runs on the
+	// host while the config still holds the container path (e.g. /downloads).
+	DownloadRoot string
+	// Logger receives request errors; nil means no logging.
+	Logger *zap.Logger
+}
+
+// Server is the management panel: a config editor plus a browser for the download root.
+type Server struct {
+	opts Options
+	log  *zap.Logger
+	mux  *http.ServeMux
+	tmpl *template.Template
+}
+
+// New builds the panel and its routes.
+func New(opts Options) (*Server, error) {
+	if strings.TrimSpace(opts.ConfigPath) == "" {
+		return nil, errors.New("web: Options.ConfigPath is required")
+	}
+	log := opts.Logger
+	if log == nil {
+		log = zap.NewNop()
+	}
+
+	tmpl, err := template.New("panel").Funcs(template.FuncMap{
+		"bytes":   formatBytes,
+		"time":    formatTime,
+		"lines":   joinLines,
+		"intlist": joinInts,
+	}).ParseFS(templateFS, "templates/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("web: parse templates: %w", err)
+	}
+
+	s := &Server{opts: opts, log: log, mux: http.NewServeMux(), tmpl: tmpl}
+	s.routes()
+	return s, nil
+}
+
+// Handler returns the HTTP handler, basic auth included.
+func (s *Server) Handler() http.Handler {
+	if s.opts.Password == "" {
+		return s.mux
+	}
+	return s.requireAuth(s.mux)
+}
+
+// routes registers the panel's endpoints. Go 1.22 patterns ("GET /config") keep the
+// routing table readable without pulling in a router dependency.
+func (s *Server) routes() {
+	s.mux.HandleFunc("GET /{$}", s.handleIndex)
+	s.mux.HandleFunc("GET /config", s.handleConfigGet)
+	s.mux.HandleFunc("POST /config", s.handleConfigPost)
+	s.mux.HandleFunc("GET /files", s.handleFiles)
+	s.mux.HandleFunc("GET /files/download", s.handleDownload)
+}
+
+// requireAuth wraps h with HTTP basic auth. Comparison is constant-time so a wrong
+// password cannot be recovered by timing.
+func (s *Server) requireAuth(h http.Handler) http.Handler {
+	user := s.opts.User
+	if user == "" {
+		user = "admin"
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok ||
+			subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(p), []byte(s.opts.Password)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="tgshelf", charset="UTF-8"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// handleIndex sends the browser to the config page (the panel has no dashboard yet).
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/config", http.StatusSeeOther)
+}
+
+// configView is the data handed to templates/config.html.
+type configView struct {
+	Title          string
+	ConfigPath     string
+	Cfg            *config.Config
+	Errors         []string
+	Saved          bool
+	Tags           string
+	Include        string
+	Exclude        string
+	Kinds          string
+	AllowedUserIDs string
+	AdminUserIDs   string
+}
+
+// handleConfigGet renders the config form prefilled with the file's current values.
+func (s *Server) handleConfigGet(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.Load(s.opts.ConfigPath)
+	if err != nil {
+		// A missing or broken file is not fatal for the panel: start from the built-in
+		// defaults so the user can fix it in the form instead of editing the file by hand.
+		s.log.Warn("web: loading config failed, showing defaults", zap.Error(err))
+		cfg = config.Default()
+		s.renderConfig(w, r, cfg, []string{fmt.Sprintf("无法读取配置文件：%v", err)}, false)
+		return
+	}
+	s.renderConfig(w, r, cfg, nil, r.URL.Query().Get("saved") == "1")
+}
+
+// handleConfigPost validates the submitted form and writes it back into the TOML file,
+// keeping the file's comments (see config.SaveKeepingComments).
+func (s *Server) handleConfigPost(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "cannot parse form", http.StatusBadRequest)
+		return
+	}
+
+	base := config.Default()
+	if cur, err := config.Load(s.opts.ConfigPath); err == nil {
+		base = cur
+	}
+
+	cfg, errs := applyConfigForm(base, r.PostForm)
+	if len(errs) == 0 {
+		if err := cfg.Validate(); err != nil {
+			errs = append(errs, splitValidationErrors(err)...)
+		}
+	}
+	if len(errs) > 0 {
+		s.renderConfig(w, r, cfg, errs, false)
+		return
+	}
+
+	if err := config.SaveKeepingComments(s.opts.ConfigPath, cfg); err != nil {
+		s.log.Error("web: saving config failed", zap.Error(err))
+		s.renderConfig(w, r, cfg, []string{fmt.Sprintf("保存失败：%v", err)}, false)
+		return
+	}
+
+	s.log.Info("web: config saved", zap.String("path", s.opts.ConfigPath))
+	http.Redirect(w, r, "/config?saved=1", http.StatusSeeOther)
+}
+
+// renderConfig renders the config page with the given state.
+func (s *Server) renderConfig(w http.ResponseWriter, r *http.Request, cfg *config.Config, errs []string, saved bool) {
+	view := configView{
+		Title:          "配置",
+		ConfigPath:     s.opts.ConfigPath,
+		Cfg:            cfg,
+		Errors:         errs,
+		Saved:          saved,
+		Tags:           strings.Join(cfg.Tags, "\n"),
+		Include:        strings.Join(cfg.Download.Include, "\n"),
+		Exclude:        strings.Join(cfg.Download.Exclude, "\n"),
+		Kinds:          strings.Join(cfg.Download.Kinds, "\n"),
+		AllowedUserIDs: joinInts(cfg.Bot.AllowedUserIDs),
+		AdminUserIDs:   joinInts(cfg.Bot.AdminUserIDs),
+	}
+	s.render(w, http.StatusOK, "config.html", view)
+}
+
+// filesView is the data handed to templates/files.html.
+type filesView struct {
+	Title   string
+	Root    string
+	Listing *Listing
+	Err     string
+}
+
+// handleFiles renders the download directory browser.
+func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
+	root := s.downloadRoot()
+	rel := r.URL.Query().Get("path")
+
+	listing, err := ListDir(root, rel)
+	if err != nil {
+		// The directory is created by the first download, so "not there yet" is a normal
+		// state, not an error page.
+		msg := fmt.Sprintf("无法读取目录：%v", err)
+		if errors.Is(err, os.ErrNotExist) {
+			msg = "下载目录还不存在（还没有下载任务）"
+		}
+		s.render(w, http.StatusOK, "files.html", filesView{
+			Title: "文件", Root: root, Err: msg,
+		})
+		return
+	}
+
+	s.render(w, http.StatusOK, "files.html", filesView{
+		Title: "文件", Root: root, Listing: listing,
+	})
+}
+
+// handleDownload streams one file from the download root. It uses http.ServeContent, so
+// range requests (resumable downloads, video seeking) work out of the box.
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	rel := r.URL.Query().Get("path")
+	f, info, err := OpenDownload(s.downloadRoot(), rel)
+	if err != nil {
+		status := http.StatusNotFound
+		if errors.Is(err, errNotDir) {
+			status = http.StatusBadRequest
+		}
+		http.Error(w, "not found", status)
+		return
+	}
+	defer func() { _ = f.Close() }()
+
+	w.Header().Set("Content-Disposition",
+		fmt.Sprintf(`attachment; filename="%s"`, sanitizeHeaderFilename(info.Name())))
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+// downloadRoot returns the directory the browser lists: the explicit override, or the
+// download_path currently in the config file. The config is re-read on every request so
+// the browser follows an edit without restarting the panel.
+func (s *Server) downloadRoot() string {
+	if root := strings.TrimSpace(s.opts.DownloadRoot); root != "" {
+		return root
+	}
+	if cfg, err := config.Load(s.opts.ConfigPath); err == nil {
+		if p := strings.TrimSpace(cfg.DownloadPath); p != "" {
+			return p
+		}
+	}
+	return config.Default().DownloadPath
+}
+
+// render writes one template, logging a failure instead of swallowing it.
+func (s *Server) render(w http.ResponseWriter, status int, name string, data any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := s.tmpl.ExecuteTemplate(w, name, data); err != nil {
+		s.log.Error("web: render template", zap.String("template", name), zap.Error(err))
+	}
+}
+
+// splitValidationErrors turns the aggregated Validate error into one line per problem.
+// Validate joins messages with "; ", which reads poorly in an HTML list.
+func splitValidationErrors(err error) []string {
+	parts := strings.Split(err.Error(), "; ")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, err.Error())
+	}
+	return out
+}
+
+// sanitizeHeaderFilename keeps a file name safe for a Content-Disposition header: quotes,
+// backslashes and control characters are dropped so the header cannot be broken out of.
+func sanitizeHeaderFilename(name string) string {
+	clean := strings.Map(func(r rune) rune {
+		switch {
+		case r < 0x20, r == 0x7f, r == '"', r == '\\', r == '/', r == ';':
+			return '_'
+		default:
+			return r
+		}
+	}, name)
+	if clean == "" {
+		return "download"
+	}
+	return clean
+}
+
+// --- template helpers ---
+
+// formatBytes renders a byte count in a compact human-readable form.
+func formatBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for v := n / unit; v >= unit; v /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// formatTime renders a modification time in the panel's local time.
+func formatTime(t time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+
+// joinLines renders a string slice as one value per line (for textareas).
+func joinLines(items []string) string {
+	return strings.Join(items, "\n")
+}
+
+// joinInts renders an int64 slice as comma-separated text.
+func joinInts(items []int64) string {
+	if len(items) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(items))
+	for _, v := range items {
+		parts = append(parts, strconv.FormatInt(v, 10))
+	}
+	return strings.Join(parts, ", ")
+}

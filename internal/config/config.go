@@ -80,6 +80,13 @@ type DownloadConfig struct {
 	Kinds []string `toml:"kinds"`
 }
 
+// Default returns a fresh copy of the built-in default configuration.
+// It is exported for callers that need a valid starting point without a file on disk
+// (the web panel's form when the config file is missing or broken).
+func Default() *Config {
+	return defaults()
+}
+
 // defaults returns the built-in default configuration.
 func defaults() *Config {
 	return &Config{

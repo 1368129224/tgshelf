@@ -124,6 +124,26 @@ CLI subcommands (all read the same config file):
 Run `./tgshelf -h` for the full flag list (`-to`, `-tag`, `-threads`, `-file-concurrency`,
 `-keep-parts`, `-chunk-bytes`, `-keep-session`).
 
+## Web panel
+
+A dependency-free management panel (standard library only) to **edit the config in a
+browser** and **browse the download directory**:
+
+```bash
+./tgshelf -config tgshelf_config.toml -web-only          # panel only (default 127.0.0.1:8099)
+./tgshelf -config tgshelf_config.toml -web               # bot keeps running, panel in-process
+./tgshelf -config tgshelf_config.toml -web -web-password 'change-me' -web-addr 0.0.0.0:8099
+```
+
+- `/config`: form-based editing with validation; the write-back **keeps comments, unknown
+  keys and every line whose value did not change**; restart tgshelf to apply.
+- `/files`: browse `download_path` (size, mtime, breadcrumbs, click to download), with
+  `SafeJoin` guarding against path traversal.
+- Without `-web-password` the panel is unauthenticated and shows the token in plain text,
+  hence the loopback default. Put it behind a reverse proxy with TLS when exposing it.
+
+Details and the Docker recipe: [docs/web.md](docs/web.md).
+
 ## Configuration
 
 `tgshelf_config.toml`, with environment overrides:
@@ -164,6 +184,7 @@ Never delete `.parts/` while a download is unfinished: that is the resume state.
 | Document | Contents |
 |---|---|
 | [docs/configuration.md](docs/configuration.md) | every config key, defaults and constraints |
+| [docs/web.md](docs/web.md) | web panel: edit config, browse downloads, Docker setup |
 | [docs/login.md](docs/login.md) | `api_id`/`api_hash`, `/login` wizard, 2FA, session handling |
 | [docs/faq.md](docs/faq.md) | `FLOOD_WAIT`, private channels, slow downloads, full disk |
 | [docs/architecture.md](docs/architecture.md) | layering, data flow, concurrency and recovery |

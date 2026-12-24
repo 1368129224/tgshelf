@@ -1,0 +1,218 @@
+{{template "head" .}}
+<h1>配置</h1>
+<p class="sub">配置文件：<code>{{.ConfigPath}}</code> · 保存后需重启 tgshelf 才会生效</p>
+
+{{if .Saved}}
+<div class="banner ok">已保存。重启 tgshelf 后生效。</div>
+{{end}}
+{{if .Errors}}
+<div class="banner err">保存失败：
+  <ul>
+    {{range .Errors}}<li>{{.}}</li>{{end}}
+  </ul>
+</div>
+{{end}}
+
+<form method="post" action="/config">
+
+  <div class="card">
+    <h2>基础</h2>
+
+    <div class="field">
+      <label for="bot_token">bot_token</label>
+      <input type="text" id="bot_token" name="bot_token" value="{{.Cfg.BotToken}}" autocomplete="off" spellcheck="false">
+      <div class="hint">@BotFather 申请的 Bot Token（必填）</div>
+    </div>
+
+    <div class="field">
+      <label for="download_path">download_path</label>
+      <input type="text" id="download_path" name="download_path" value="{{.Cfg.DownloadPath}}" spellcheck="false">
+      <div class="hint">下载根目录；容器内通常是 /downloads</div>
+    </div>
+
+    <div class="field">
+      <label for="tags">tags</label>
+      <textarea id="tags" name="tags" spellcheck="false">{{.Tags}}</textarea>
+      <div class="hint">每行一个（也可用逗号分隔），每个 tag 对应下载根目录下的一个子目录</div>
+    </div>
+
+    <div class="field">
+      <label for="proxy_url">proxy_url</label>
+      <input type="text" id="proxy_url" name="proxy_url" value="{{.Cfg.ProxyURL}}" spellcheck="false">
+      <div class="hint">HTTP/SOCKS 代理，例如 socks5://127.0.0.1:1080；留空表示不使用</div>
+    </div>
+
+    <div class="check">
+      <input type="checkbox" id="debug" name="debug" {{if .Cfg.Debug}}checked{{end}}>
+      <label for="debug">debug（输出详细日志）</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>[telegram]</h2>
+
+    <div class="field">
+      <label for="telegram.identity">identity</label>
+      <select id="telegram.identity" name="telegram.identity">
+        {{if eq .Cfg.Telegram.EffectiveIdentity "custom"}}
+        <option value="tdesktop">tdesktop（官方 Desktop 凭据）</option>
+        <option value="custom" selected>custom（自建 api_id/api_hash）</option>
+        {{else}}
+        <option value="tdesktop" selected>tdesktop（官方 Desktop 凭据）</option>
+        <option value="custom">custom（自建 api_id/api_hash）</option>
+        {{end}}
+      </select>
+      <div class="hint">tdesktop 复用官方 Desktop 凭据，无需自建 api_id；custom 使用下面的 api_id/api_hash</div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="telegram.api_id">api_id</label>
+        <input type="number" id="telegram.api_id" name="telegram.api_id" value="{{.Cfg.Telegram.APIID}}">
+      </div>
+      <div class="field">
+        <label for="telegram.api_hash">api_hash</label>
+        <input type="text" id="telegram.api_hash" name="telegram.api_hash" value="{{.Cfg.Telegram.APIHash}}" spellcheck="false">
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="telegram.session">session</label>
+      <input type="text" id="telegram.session" name="telegram.session" value="{{.Cfg.Telegram.Session}}" spellcheck="false">
+      <div class="hint">相对路径以配置文件所在目录为基准</div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="telegram.device_model">device_model</label>
+        <input type="text" id="telegram.device_model" name="telegram.device_model" value="{{.Cfg.Telegram.DeviceModel}}" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="telegram.system_version">system_version</label>
+        <input type="text" id="telegram.system_version" name="telegram.system_version" value="{{.Cfg.Telegram.SystemVersion}}" spellcheck="false">
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="telegram.app_version">app_version</label>
+        <input type="text" id="telegram.app_version" name="telegram.app_version" value="{{.Cfg.Telegram.AppVersion}}" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="telegram.lang_pack">lang_pack</label>
+        <input type="text" id="telegram.lang_pack" name="telegram.lang_pack" value="{{.Cfg.Telegram.LangPack}}" spellcheck="false">
+      </div>
+    </div>
+    <div class="hint">设备指纹留空即按 identity 自动选择；显式填写会固定指纹，改变已有会话的识别信息</div>
+  </div>
+
+  <div class="card">
+    <h2>[bot]</h2>
+
+    <div class="field">
+      <label for="bot.max_concurrency">max_concurrency</label>
+      <input type="number" id="bot.max_concurrency" name="bot.max_concurrency" value="{{.Cfg.Bot.MaxConcurrency}}">
+      <div class="hint">最大并发下载任务数（1-16）</div>
+    </div>
+
+    <div class="field">
+      <label for="bot.allowed_user_ids">allowed_user_ids</label>
+      <textarea id="bot.allowed_user_ids" name="bot.allowed_user_ids" spellcheck="false">{{.AllowedUserIDs}}</textarea>
+      <div class="hint">允许使用 bot 的用户 ID（逗号或换行分隔）；留空 = 不限制</div>
+    </div>
+
+    <div class="field">
+      <label for="bot.admin_user_ids">admin_user_ids</label>
+      <textarea id="bot.admin_user_ids" name="bot.admin_user_ids" spellcheck="false">{{.AdminUserIDs}}</textarea>
+      <div class="hint">管理员用户 ID（可执行 /login /logout /sync /show_config）</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>[download]</h2>
+
+    <div class="row">
+      <div class="field">
+        <label for="download.threads">threads</label>
+        <input type="number" id="download.threads" name="download.threads" value="{{.Cfg.Download.Threads}}">
+        <div class="hint">单文件并发分片数（1-32）</div>
+      </div>
+      <div class="field">
+        <label for="download.file_concurrency">file_concurrency</label>
+        <input type="number" id="download.file_concurrency" name="download.file_concurrency" value="{{.Cfg.Download.FileConcurrency}}">
+        <div class="hint">单任务内并发文件数（&gt;=1）</div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="download.template">template</label>
+      <input type="text" id="download.template" name="download.template" value="{{.Cfg.Download.Template}}" spellcheck="false">
+      <div class="hint">文件名模板，例如 '{{`{{ .DialogID }}_{{ .MessageID }}_{{ filenamify .FileName }}`}}'</div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="download.include">include</label>
+        <textarea id="download.include" name="download.include" spellcheck="false">{{.Include}}</textarea>
+        <div class="hint">扩展名白名单，例如 .mp4；留空 = 不限制</div>
+      </div>
+      <div class="field">
+        <label for="download.exclude">exclude</label>
+        <textarea id="download.exclude" name="download.exclude" spellcheck="false">{{.Exclude}}</textarea>
+        <div class="hint">扩展名黑名单；与 include 互斥</div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="download.kinds">kinds</label>
+      <textarea id="download.kinds" name="download.kinds" spellcheck="false">{{.Kinds}}</textarea>
+      <div class="hint">允许的媒体类型：video / audio / voice / photo / document / sticker / gif；留空 = 全部</div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="download.min_size">min_size</label>
+        <input type="number" id="download.min_size" name="download.min_size" value="{{.Cfg.Download.MinSize}}">
+        <div class="hint">文件大小下限（字节，&lt;=0 不限制）</div>
+      </div>
+      <div class="field">
+        <label for="download.max_size">max_size</label>
+        <input type="number" id="download.max_size" name="download.max_size" value="{{.Cfg.Download.MaxSize}}">
+        <div class="hint">文件大小上限（字节，&lt;=0 不限制）</div>
+      </div>
+      <div class="field">
+        <label for="download.cache_dialogs_hours">cache_dialogs_hours</label>
+        <input type="number" id="download.cache_dialogs_hours" name="download.cache_dialogs_hours" value="{{.Cfg.Download.CacheDialogsHours}}">
+        <div class="hint">会话缓存有效期（小时）</div>
+      </div>
+    </div>
+
+    <div class="check">
+      <input type="checkbox" id="download.skip_same" name="download.skip_same" {{if .Cfg.Download.SkipSame}}checked{{end}}>
+      <label for="download.skip_same">skip_same（跳过同名同大小文件）</label>
+    </div>
+    <div class="check">
+      <input type="checkbox" id="download.rewrite_ext" name="download.rewrite_ext" {{if .Cfg.Download.RewriteExt}}checked{{end}}>
+      <label for="download.rewrite_ext">rewrite_ext（按文件头修正扩展名）</label>
+    </div>
+    <div class="check">
+      <input type="checkbox" id="download.desc" name="download.desc" {{if .Cfg.Download.Desc}}checked{{end}}>
+      <label for="download.desc">desc（下载消息描述文本）</label>
+    </div>
+    <div class="check">
+      <input type="checkbox" id="download.takeout" name="download.takeout" {{if .Cfg.Download.Takeout}}checked{{end}}>
+      <label for="download.takeout">takeout（使用 takeout 会话加速）</label>
+    </div>
+    <div class="check">
+      <input type="checkbox" id="download.keep_parts" name="download.keep_parts" {{if .Cfg.Download.KeepParts}}checked{{end}}>
+      <label for="download.keep_parts">keep_parts（成功后保留 .parts/.state 文件）</label>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button type="submit">保存配置</button>
+    <span class="muted">写回原文件，注释与未知字段保留</span>
+  </div>
+
+</form>
+{{template "foot" .}}

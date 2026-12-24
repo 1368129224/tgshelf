@@ -12,6 +12,12 @@ services:
     stop_grace_period: 30s
     environment:
       - TZ=Asia/Shanghai
+      # Web panel (optional, see docs/web.md). Enable with the command below and drop the
+      # ":ro" from the config mount so the panel can write to it.
+      # - TGSHELF_WEB_PASSWORD=change-me
+    # command: ["-config", "/tgshelf_config.toml", "-web", "-web-addr", "0.0.0.0:8099"]
+    # ports:
+    #   - "127.0.0.1:8099:8099"
     volumes:
       # Config file (read-only mount; edit the host file as needed)
       - ./tgshelf_config.toml:/tgshelf_config.toml:ro
