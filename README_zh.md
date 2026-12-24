@@ -131,9 +131,7 @@ cp tgshelf_config.toml.example tgshelf_config.toml # 然后改 bot_token / admin
 ```
 
 - `/config`：表单改配置，保存前跑校验，写回时**保留注释、未知键与值没变的行**（不会整文件重写）；保存后需重启生效。
-- `/files`：浏览 `download_path` 下的目录与文件（大小、修改时间、面包屑、点击下载），路径经 `SafeJoin` 防穿越。
-- `/files/play`：视频/音频内嵌 `<video>`/`<audio>` 直接播放（`/files/raw` 支持 Range，可拖进度条）。
-- `/files/organize`：整理——按 `x星-tag-名字` 重命名（默认模板 `{{ .Stars }}星-{{ .Tag }}-{{ .Name }}`）并移动到 `[organize] path`（默认 `./organized`，容器内 `/organized`，**要挂载**）。
+- `/files`：三栏工作区——左侧文件列表，右侧 `<video>`/`<audio>` 直接播放（`/files/raw` 支持 Range，可拖进度条），右下角小表单填星级/tag/名字即可**整理**（按 `x星-tag-名字` 重命名并移动到 `[organize] path`，默认 `./organized`，容器内 `/organized`，**要挂载**）。路径经 `SafeJoin` 防穿越。
 - 不设 `-web-password` 时**无鉴权且明文显示 token**，所以默认只监听回环地址；对外暴露请设密码 + 反代 TLS。
 
 细节与 Docker 部署写法：[docs/web.md](docs/web.md)。

@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[organize] path` (default `./organized`), with sanitised tag/title, collision-safe
   naming (`name (1).ext`), `SafeJoin` on the source and a copy+remove fallback across
   filesystems.
+- **Single-page file workspace** — `/files` now lays out a file list, an inline player and
+  the organise form side by side: clicking a file plays it in place and prefills the
+  bottom-right form, so no page navigation is needed for watching or organising.
 
 ### Fixed
 

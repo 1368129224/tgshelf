@@ -137,11 +137,11 @@ browser** and **browse the download directory**:
 
 - `/config`: form-based editing with validation; the write-back **keeps comments, unknown
   keys and every line whose value did not change**; restart tgshelf to apply.
-- `/files`: browse `download_path` (size, mtime, breadcrumbs, click to download), with
-  `SafeJoin` guarding against path traversal.
-- `/files/play`: inline `<video>`/`<audio>` playback (`/files/raw`, Range-capable).
-- `/files/organize`: rename to `x星-tag-名字` (`{{ .Stars }}星-{{ .Tag }}-{{ .Name }}`) and
-  move into `[organize] path` (default `./organized`; mount it in Docker).
+- `/files`: a three-pane workspace — file list on the left, inline `<video>`/`<audio>`
+  player on the right (`/files/raw`, Range-capable), and a small form in the bottom-right
+  corner that renames the selected file to `x星-tag-名字`
+  (`{{ .Stars }}星-{{ .Tag }}-{{ .Name }}`) and moves it into `[organize] path` (default
+  `./organized`; mount it in Docker). `SafeJoin` guards against path traversal.
 - Without `-web-password` the panel is unauthenticated and shows the token in plain text,
   hence the loopback default. Put it behind a reverse proxy with TLS when exposing it.
 

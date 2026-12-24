@@ -66,6 +66,10 @@ func New(opts Options) (*Server, error) {
 		"time":    formatTime,
 		"lines":   joinLines,
 		"intlist": joinInts,
+		// The file list prefills the organise form client-side, so the server computes the
+		// default tag/title once per row instead of duplicating the rules in JavaScript.
+		"orgName": defaultOrganizeName,
+		"orgTag":  defaultOrganizeTag,
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("web: parse templates: %w", err)

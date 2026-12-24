@@ -112,6 +112,83 @@
   td.ops, th.ops { text-align: right; white-space: nowrap; }
   td.ops a { margin-left: 12px; font-size: 13px; }
   .actions a button { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+
+  /* ---- /files workspace: file list | player | organise panel ---- */
+  main.wide { max-width: none; padding: 14px; }
+  .workspace {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 12px;
+    height: calc(100vh - 96px);
+  }
+  .filelist {
+    grid-row: 1 / span 2;
+    overflow: auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px;
+  }
+  .listhead { margin-bottom: 8px; }
+  .listhead .crumbs { margin-bottom: 4px; }
+  .items { list-style: none; margin: 0; padding: 0; }
+  .items .item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 6px;
+    border-radius: 6px;
+  }
+  .items .item:hover { background: var(--bg); }
+  .items .item.is-active { background: #e8efff; }
+  .items .item .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .items .item.is-dir .name { font-weight: 500; }
+  .items .item .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .items .item .mini { color: var(--muted); text-decoration: none; font-size: 13px; }
+  .items .item .mini:hover { color: var(--accent); }
+  .items .empty { color: var(--muted); padding: 16px 4px; }
+  .stage {
+    background: #000;
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 220px;
+  }
+  .stage .player { width: 100%; height: 100%; max-height: none; border-radius: 0; }
+  .stage .player-audio { width: 100%; padding: 0 18px; }
+  .stage-empty { color: #cbd5e1; text-align: center; font-size: 14px; }
+  .stage-empty .muted { color: #94a3b8; font-size: 12px; margin-top: 6px; }
+  .sidepanel { justify-self: end; width: min(100%, 460px); }
+  .sidepanel form {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .org-title { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
+  .org-title .muted { font-weight: 400; }
+  .org-row { display: flex; gap: 6px; }
+  .org-row select, .org-row input { padding: 6px 8px; font-size: 13px; }
+  .org-row select { width: 76px; flex: none; }
+  .org-row input { flex: 1; min-width: 0; }
+  .org-row button { padding: 6px 14px; flex: none; }
+  .org-row button:disabled { opacity: .45; cursor: not-allowed; }
+  @media (max-width: 900px) {
+    .workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(200px, 1fr) auto; height: auto; }
+    .filelist { grid-row: auto; max-height: 40vh; }
+    .sidepanel { justify-self: stretch; width: auto; }
+  }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px 0 30px; }
 </style>
 </head>
@@ -123,7 +200,7 @@
     {{if eq .Title "文件"}}<a href="/files" class="active">文件</a>{{else}}<a href="/files">文件</a>{{end}}
   </nav>
 </header>
-<main>
+{{if eq .Title "文件"}}<main class="wide">{{else}}<main>{{end}}
 {{end}}
 
 {{define "foot"}}</main>

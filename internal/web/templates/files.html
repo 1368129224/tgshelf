@@ -1,6 +1,4 @@
 {{template "head" .}}
-<h1>文件</h1>
-<p class="sub">下载目录：<code>{{.Root}}</code></p>
 
 {{if .Err}}
 <div class="banner err">{{.Err}}</div>
@@ -10,56 +8,138 @@
 {{end}}
 
 {{if .Listing}}
-<div class="crumbs">
-  <a href="/files">根目录</a>
-  {{range .Listing.Parts}}<span class="sep">/</span><a href="/files?path={{.RelPath}}">{{.Name}}</a>{{end}}
-</div>
+<div class="workspace">
 
-<div class="card">
-  <table>
-    <thead>
-      <tr>
-        <th>名称</th>
-        <th class="num">大小</th>
-        <th class="time">修改时间</th>
-        <th class="ops">操作</th>
-      </tr>
-    </thead>
-    <tbody>
+  <aside class="filelist">
+    <div class="listhead">
+      <div class="crumbs">
+        <a href="/files">根目录</a>
+        {{range .Listing.Parts}}<span class="sep">/</span><a href="/files?path={{.RelPath}}">{{.Name}}</a>{{end}}
+      </div>
+      <div class="muted">{{.Listing.Files}} 个文件 · {{bytes .Listing.TotalSize}}</div>
+    </div>
+
+    <ul class="items">
       {{if .Listing.RelPath}}
-      <tr>
-        <td><a href="/files?path={{.Listing.ParentRel}}">../</a></td>
-        <td class="num">-</td>
-        <td class="time">-</td>
-        <td class="ops"></td>
-      </tr>
+      <li class="item is-dir"><a class="name" href="/files?path={{.Listing.ParentRel}}">../</a></li>
       {{end}}
       {{range .Listing.Entries}}
-      <tr>
-        {{if .IsDir}}
-        <td class="dir"><a href="/files?path={{.RelPath}}">{{.Name}}</a></td>
-        <td class="num">-</td>
-        {{else}}
-        <td class="file">
-          {{if .Media}}<a href="/files/play?path={{.RelPath}}">{{.Name}}</a>{{else}}<a href="/files/download?path={{.RelPath}}">{{.Name}}</a>{{end}}
-        </td>
-        <td class="num">{{bytes .Size}}</td>
-        {{end}}
-        <td class="time">{{time .ModTime}}</td>
-        <td class="ops">
-          {{if and (not .IsDir) .Media}}<a href="/files/play?path={{.RelPath}}">▶ 播放</a>{{end}}
-          {{if not .IsDir}}<a href="/files/download?path={{.RelPath}}">下载</a>{{end}}
-          {{if not .IsDir}}<a href="/files/organize?path={{.RelPath}}">整理</a>{{end}}
-        </td>
-      </tr>
+      {{if .IsDir}}
+      <li class="item is-dir"><a class="name" href="/files?path={{.RelPath}}">📁 {{.Name}}</a></li>
+      {{else}}
+      <li class="item"
+          data-path="{{.RelPath}}"
+          data-kind="{{.Media}}"
+          data-name="{{orgName .Name}}"
+          data-tag="{{orgTag .RelPath}}">
+        <a class="name" href="/files/play?path={{.RelPath}}" data-pick>{{.Name}}</a>
+        <span class="meta">{{bytes .Size}}</span>
+        <a class="mini" href="/files/download?path={{.RelPath}}" title="下载原文件">⬇</a>
+      </li>
+      {{end}}
       {{end}}
       {{if not .Listing.Entries}}
-      <tr><td colspan="4" class="empty">这个目录是空的</td></tr>
+      <li class="empty">这个目录是空的</li>
       {{end}}
-    </tbody>
-  </table>
+    </ul>
+  </aside>
+
+  <section class="stage">
+    <div id="stage-empty" class="stage-empty">
+      从左侧选一个文件播放
+      <div class="muted">支持 mp4 / webm / mov / mkv / mp3 / m4a / flac 等</div>
+    </div>
+    <video id="player" class="player" controls playsinline preload="metadata" hidden></video>
+    <audio id="audioplayer" class="player-audio" controls preload="metadata" hidden></audio>
+  </section>
+
+  <section class="sidepanel">
+    <form id="organize-form" method="post" action="/files/organize">
+      <input type="hidden" name="path" id="org-path">
+      <div class="org-title">整理 <span id="org-target" class="muted">未选择文件</span></div>
+      <div class="org-row">
+        <select name="stars" id="org-stars" title="星级">
+          <option value="1">1 星</option>
+          <option value="2">2 星</option>
+          <option value="3">3 星</option>
+          <option value="4" selected>4 星</option>
+          <option value="5">5 星</option>
+        </select>
+        <input type="text" name="tag" id="org-tag" placeholder="tag" spellcheck="false">
+        <input type="text" name="name" id="org-name" placeholder="名字" spellcheck="false">
+        <button type="submit" id="org-submit" disabled>整理</button>
+      </div>
+    </form>
+  </section>
+
 </div>
 
-<p class="muted">{{.Listing.Files}} 个文件 · 共 {{bytes .Listing.TotalSize}}</p>
+<script>
+(function () {
+  var video = document.getElementById('player');
+  var audio = document.getElementById('audioplayer');
+  var empty = document.getElementById('stage-empty');
+  var form = document.getElementById('organize-form');
+  var target = document.getElementById('org-target');
+  var submit = document.getElementById('org-submit');
+  var items = document.querySelectorAll('.item[data-path]');
+
+  function rawURL(path) {
+    return '/files/raw?path=' + encodeURIComponent(path);
+  }
+
+  function select(el) {
+    var path = el.dataset.path;
+    var kind = el.dataset.kind;
+
+    // Play (or explain why there is nothing to play).
+    if (kind === 'audio' || kind === 'video') {
+      empty.hidden = true;
+      if (kind === 'audio') {
+        video.hidden = true;
+        video.removeAttribute('src');
+        video.load();
+        audio.hidden = false;
+        audio.src = rawURL(path);
+        audio.play().catch(function () {});
+      } else {
+        audio.hidden = true;
+        audio.removeAttribute('src');
+        audio.load();
+        video.hidden = false;
+        video.src = rawURL(path);
+        video.play().catch(function () {});
+      }
+    } else {
+      audio.hidden = true;
+      video.hidden = true;
+      video.removeAttribute('src');
+      audio.removeAttribute('src');
+      empty.hidden = false;
+      empty.innerHTML = '这个文件不能内嵌播放<div class="muted">可以用右下角改名整理，或点 ⬇ 下载</div>';
+    }
+
+    // Prefill the organise form from the row the server rendered.
+    form.path.value = path;
+    document.getElementById('org-tag').value = el.dataset.tag;
+    document.getElementById('org-name').value = el.dataset.name;
+    document.getElementById('org-stars').value = '4';
+    target.textContent = el.dataset.name;
+    submit.disabled = false;
+
+    document.querySelectorAll('.item.is-active').forEach(function (n) { n.classList.remove('is-active'); });
+    el.classList.add('is-active');
+  }
+
+  items.forEach(function (el) {
+    var pick = el.querySelector('[data-pick]');
+    if (!pick) return;
+    pick.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      select(el);
+    });
+  });
+})();
+</script>
 {{end}}
 {{template "foot" .}}
