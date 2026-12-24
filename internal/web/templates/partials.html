@@ -126,6 +126,7 @@
 
   main { max-width: 940px; margin: 0 auto; padding: 20px 20px 60px; }
   main.wide { max-width: none; padding: 14px; }
+  main.cfg { max-width: none; padding: 20px 24px 60px; }
   h1 { font-size: 18px; margin: 0 0 4px; }
   h2 { font-size: 15px; margin: 0 0 12px; }
   .sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
@@ -400,6 +401,22 @@
   /* ---- config page ---- */
   .card[id] { scroll-margin-top: 72px; }
   .cfg-layout { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 20px; align-items: start; }
+  /* Fields flow into as many columns as the width allows instead of one long column. */
+  .cfg-layout .card {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 14px 20px;
+    align-items: start;
+  }
+  .cfg-layout .card > h2 { grid-column: 1 / -1; margin-bottom: 0; }
+  .cfg-layout .card > .hint { grid-column: 1 / -1; margin-top: 0; }
+  .cfg-layout .field, .cfg-layout .check { margin-bottom: 0; }
+  /* .row used to pair two fields with flex; inside the grid its children become cells. */
+  .cfg-layout .row { display: contents; }
+  .cfg-layout textarea { min-height: 92px; }
+  @media (min-width: 900px) {
+    .cfg-layout .field:has(textarea) { grid-column: span 2; }
+  }
   .cfg-nav { position: sticky; top: 72px; font-size: 13px; }
   .cfg-nav a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--muted); border-left: 2px solid transparent; }
   .cfg-nav a:hover { background: var(--hover); color: var(--text); text-decoration: none; }
@@ -424,7 +441,6 @@
     .cfg-nav { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
     .cfg-nav a { border-left: 0; border: 1px solid var(--line); }
   }
-
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
   th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }

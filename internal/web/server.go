@@ -382,11 +382,17 @@ func navClass(title, want string) string {
 }
 
 // mainClass widens <main> for the file workspace, which uses the whole viewport.
+// mainClass picks the <main> layout: the file workspace and the config editor both use the
+// whole viewport instead of a narrow centred column.
 func mainClass(title string) string {
-	if title == "文件" {
+	switch title {
+	case "文件":
 		return "wide"
+	case "配置":
+		return "cfg"
+	default:
+		return ""
 	}
-	return ""
 }
 
 // starInputs renders the rating radios of the organise form.
