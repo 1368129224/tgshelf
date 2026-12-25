@@ -224,6 +224,18 @@
     });
   }
 
+  // Media events carry no row reference, so the row is looked up by the path the
+  // player element was loaded with. That keeps a late event from marking a file
+  // that has since been selected.
+  function rowByPath(path) {
+    if (!path) return null;
+    var rows = list.querySelectorAll('li.item[data-path]');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].dataset.path === path) return rows[i];
+    }
+    return null;
+  }
+
   function activeMedia() {
     if (!current) return null;
     if (current.dataset.kind === 'audio') return audio;
@@ -269,6 +281,8 @@
     audio.hidden = true;
     video.removeAttribute('src');
     audio.removeAttribute('src');
+    video.dataset.path = '';
+    audio.dataset.path = '';
     try { video.load(); audio.load(); } catch (e) {}
     emptyText.textContent = text;
     emptySub.textContent = sub || '';
@@ -294,12 +308,15 @@
     var other = kind === 'audio' ? video : audio;
     other.hidden = true;
     other.removeAttribute('src');
+    other.dataset.path = '';
     try { other.load(); } catch (e) {}
 
     emptyBox.hidden = true;
     el.hidden = false;
     el.loop = loopOn;
     el.playbackRate = Number(rateSel.value) || 1;
+    // Remember which file this element holds: playback events mark that file watched.
+    el.dataset.path = path;
     el.src = rawURL(path);
     spin.hidden = false;
     if (autoplay !== false) {
@@ -310,11 +327,13 @@
 
   function bindMedia(el) {
     el.addEventListener('waiting', function () { if (!el.hidden) spin.hidden = false; });
-    el.addEventListener('playing', function () {
-      spin.hidden = true;
-      // Playing a file marks it as watched, which is what the 未看/已看 tags show.
-      if (current && current.dataset.watched !== '1') markWatched(current, true);
-    });
+    // Any playback at all counts as watched, which is what the 未看/已看 tags show.
+    function markPlayed() {
+      var li = rowByPath(el.dataset.path);
+      if (li && li.dataset.watched !== '1') markWatched(li, true);
+    }
+    el.addEventListener('playing', function () { spin.hidden = true; markPlayed(); });
+    el.addEventListener('ended', function () { markPlayed(); });
     el.addEventListener('canplay', function () { spin.hidden = true; });
     el.addEventListener('loadeddata', function () { spin.hidden = true; });
     el.addEventListener('error', function () {

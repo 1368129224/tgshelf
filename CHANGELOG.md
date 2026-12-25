@@ -48,9 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   *mark unwatched*. Each row also shows its saved rating and a 未看 / 已看 pair of tags;
   playing a file marks it watched automatically.
 - **Phone client (`/m`)** — a minimal, installable page that only plays, rates and
-  organises watched videos, plus a sheet to set the organise target path. Ships with
-  `/manifest.webmanifest`, `/sw.js` and runtime-generated icons (served without basic auth
-  so the browser can fetch them); the service worker caches only the shell assets.
+  organises watched videos, plus a sheet to set the organise target path. A **已看**
+  button next to *organise watched videos* marks the selected file watched by hand.
+  Ships with `/manifest.webmanifest`, `/sw.js` and runtime-generated icons (served
+  without basic auth so the browser can fetch them); the service worker caches only the
+  shell assets.
 
 ### Fixed
 

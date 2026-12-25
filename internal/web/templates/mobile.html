@@ -29,6 +29,7 @@
       <button type="button" data-star="5" aria-label="5 星">★</button>
     </div>
     <div class="m-actions">
+      <button type="button" class="btn-ghost" id="m-seen" disabled>已看</button>
       <button type="button" id="m-organize">整理已观看视频</button>
       <button type="button" class="btn-ghost" id="m-settings-toggle">设置整理目标路径</button>
     </div>
@@ -102,12 +103,24 @@
 
   var video = byId('m-video'), audio = byId('m-audio'), empty = byId('m-empty');
   var nameEl = byId('m-name'), metaEl = byId('m-meta');
-  var starBox = byId('m-stars'), orgBtn = byId('m-organize');
+  var starBox = byId('m-stars'), orgBtn = byId('m-organize'), seenBtn = byId('m-seen');
   var settingsToggle = byId('m-settings-toggle'), settings = byId('m-settings');
   var rootInput = byId('m-root'), rootSave = byId('m-root-save');
   var destSel = byId('m-dest'), destAdd = byId('m-dest-add');
   var items = byId('m-items');
   var current = null;
+
+  // Media events carry no row reference, so the row is looked up by the path the
+  // player element was loaded with. That keeps a late event from marking a file
+  // that has since been picked.
+  function rowByPath(path) {
+    if (!path) return null;
+    var rows = items.querySelectorAll('li.m-file[data-path]');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].dataset.path === path) return rows[i];
+    }
+    return null;
+  }
 
   function postForm(url, body) {
     return fetch(location.origin + url, { method: 'POST', body: body, credentials: 'same-origin' })
@@ -170,11 +183,14 @@
     audio.hidden = true;
     video.removeAttribute('src');
     audio.removeAttribute('src');
+    video.dataset.path = '';
+    audio.dataset.path = '';
     empty.textContent = '点下面的文件开始播放';
     empty.hidden = false;
     nameEl.textContent = '未选择文件';
     metaEl.textContent = '';
     renderStars(0);
+    seenBtn.disabled = true;
   }
 
   function play(li) {
@@ -183,6 +199,7 @@
     });
     li.classList.add('is-active');
     current = li;
+    seenBtn.disabled = false;
 
     nameEl.textContent = li.dataset.file;
     metaEl.textContent = li.dataset.sizeHuman + ' · ' + li.dataset.mtimeHuman;
@@ -202,17 +219,25 @@
     other.pause();
     other.hidden = true;
     other.removeAttribute('src');
+    other.dataset.path = '';
     empty.hidden = true;
     el.hidden = false;
+    // Remember which file this element holds: playback events mark that file watched.
+    el.dataset.path = li.dataset.path;
     el.src = location.origin + '/files/raw?path=' + encodeURIComponent(li.dataset.path);
     var p = el.play();
     if (p && p.catch) p.catch(function () {});
   }
 
+  // Any playback at all counts as watched, which is what the 未看/已看 tags show.
+  function markPlayed(el) {
+    var li = rowByPath(el.dataset.path);
+    if (li && li.dataset.watched !== '1') markWatched(li, true);
+  }
+
   [video, audio].forEach(function (el) {
-    el.addEventListener('playing', function () {
-      if (current && current.dataset.watched !== '1') markWatched(current, true);
-    });
+    el.addEventListener('playing', function () { markPlayed(el); });
+    el.addEventListener('ended', function () { markPlayed(el); });
     el.addEventListener('error', function () {
       if (el.hidden) return;
       empty.textContent = '浏览器无法解码这个文件';
@@ -240,6 +265,12 @@
       current.dataset.stars = String(n);
       setRowState(current);
     }).catch(function (err) { toast('保存评分失败：' + err.message, 'err'); });
+  });
+
+  // Manual "mark as watched" for whatever is on the stage.
+  seenBtn.addEventListener('click', function () {
+    if (!current || seenBtn.disabled) return;
+    markWatched(current, true);
   });
 
   // Move every watched video of this directory into the selected target.
