@@ -49,6 +49,9 @@ func applyConfigForm(base *config.Config, form url.Values) (*config.Config, []st
 	if form.Has("organize.path") {
 		cfg.Organize.Path = get("organize.path")
 	}
+	if form.Has("organize.targets") {
+		cfg.Organize.Targets = splitList(form.Get("organize.targets"))
+	}
 	if form.Has("organize.template") {
 		cfg.Organize.Template = get("organize.template")
 	}

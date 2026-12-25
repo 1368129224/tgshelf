@@ -1,15 +1,18 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"go.uber.org/zap"
 
 	"github.com/1368129224/tgshelf/internal/config"
+	"github.com/1368129224/tgshelf/internal/naming"
 )
 
 // playView is the data handed to templates/play.html.
@@ -160,6 +163,7 @@ func (s *Server) handleOrganizePost(w http.ResponseWriter, r *http.Request) {
 		Stars:     stars,
 		Tag:       tag,
 		Name:      name,
+		TargetDir: strings.TrimSpace(r.PostForm.Get("target_subdir")),
 	})
 	if err != nil {
 		view.Errors = append(view.Errors, err.Error())
@@ -172,6 +176,139 @@ func (s *Server) handleOrganizePost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r,
 		"/files?path="+url.QueryEscape(view.DirRel)+"&moved="+url.QueryEscape(res.Name),
 		http.StatusSeeOther)
+}
+
+// handleDeleteFile removes one regular file inside the download root, without
+// confirmation. Directories, symlinks and paths outside the root are refused.
+func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "cannot parse form", http.StatusBadRequest)
+		return
+	}
+	rel := strings.Trim(strings.TrimSpace(r.PostForm.Get("path")), "/")
+	if rel == "" || rel == "." {
+		http.Error(w, "不能删除目录", http.StatusBadRequest)
+		return
+	}
+	src, err := naming.SafeJoin(s.downloadRoot(), rel)
+	if err != nil {
+		http.Error(w, "路径不合法", http.StatusBadRequest)
+		return
+	}
+	info, err := os.Lstat(src) // #nosec G703 -- src comes from naming.SafeJoin
+	if err != nil {
+		http.Error(w, "文件不存在或不可访问", http.StatusNotFound)
+		return
+	}
+	if !info.Mode().IsRegular() {
+		http.Error(w, "只能删除普通文件", http.StatusBadRequest)
+		return
+	}
+	if err := os.Remove(src); err != nil { // #nosec G703 -- src comes from naming.SafeJoin
+		s.log.Error("web: delete file failed", zap.String("path", rel), zap.Error(err))
+		http.Error(w, "删除失败："+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	s.log.Info("web: file deleted", zap.String("path", rel))
+	if r.Header.Get("X-Requested-With") == "XMLHttpRequest" {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+		return
+	}
+	http.Redirect(w, r, "/files?path="+url.QueryEscape(dirOf(rel)), http.StatusSeeOther)
+}
+
+// handleOrganizeCheck answers the workspace's collision check: does the exact rendered
+// destination name already exist in the selected target directory?
+func (s *Server) handleOrganizeCheck(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	sub := strings.Trim(strings.TrimSpace(r.URL.Query().Get("dir")), "/")
+	root, _ := s.organizeSettings()
+	writeExists := func(exists bool) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(struct {
+			Exists bool `json:"exists"`
+		}{exists})
+	}
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\\`) || strings.ContainsRune(name, 0) {
+		writeExists(false)
+		return
+	}
+	if sub != "" {
+		var err error
+		root, err = naming.SafeJoin(root, sub)
+		if err != nil {
+			writeExists(false)
+			return
+		}
+	}
+	_, err := os.Lstat(filepath.Join(root, filepath.Base(name))) // #nosec G703 -- name is a single base name, no separators
+	writeExists(err == nil)
+}
+
+// handleAddOrganizeTarget creates a new subdirectory under [organize] path and persists
+// its relative path in [organize] targets so it survives container rebuilds.
+func (s *Server) handleAddOrganizeTarget(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "cannot parse form", http.StatusBadRequest)
+		return
+	}
+	root, _ := s.organizeSettings()
+	dir := strings.TrimSpace(r.PostForm.Get("dir"))
+	if dir == "" {
+		http.Error(w, "目录不能为空", http.StatusBadRequest)
+		return
+	}
+	if strings.Contains(dir, "..") || strings.ContainsAny(dir, `/\\`) || strings.ContainsRune(dir, 0) || filepath.IsAbs(dir) {
+		http.Error(w, "目录名不合法：只能填写当前目录下一级的子目录名", http.StatusBadRequest)
+		return
+	}
+	safeDir, err := naming.SafeJoin(root, dir)
+	if err != nil {
+		http.Error(w, "目录名不合法", http.StatusBadRequest)
+		return
+	}
+
+	if err := os.MkdirAll(safeDir, 0o700); err != nil { // #nosec G703 -- safeDir comes from naming.SafeJoin
+		s.log.Error("web: creating organise target failed", zap.Error(err))
+		http.Error(w, "创建目录失败："+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	cfg, err := config.Load(s.opts.ConfigPath)
+	if err != nil {
+		cfg = config.Default()
+	}
+	found := false
+	for _, existing := range cfg.Organize.Targets {
+		if strings.TrimSpace(existing) == dir {
+			found = true
+			break
+		}
+	}
+	if !found {
+		cfg.Organize.Targets = append(cfg.Organize.Targets, dir)
+		if err := config.SaveKeepingComments(s.opts.ConfigPath, cfg); err != nil {
+			s.log.Error("web: adding organise target failed", zap.Error(err))
+			http.Error(w, "保存失败："+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "dir": dir})
+}
+
+// handleListOrganizeTargets returns the current list of subdirectories under the organise
+// root, so the workspace's select can refresh after adding one.
+func (s *Server) handleListOrganizeTargets(w http.ResponseWriter, r *http.Request) {
+	root, _ := s.organizeSettings()
+	var configured []string
+	if cfg, err := config.Load(s.opts.ConfigPath); err == nil {
+		configured = cfg.Organize.Targets
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"targets": organizeSubdirs(root, configured)})
 }
 
 // renderOrganize renders the organize form with the server's current settings filled in.

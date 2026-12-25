@@ -37,6 +37,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file automatically, and the player reports undecodable files with a download link.
 - **Config page navigation** — a sticky section index, a sticky save bar and an unsaved
   changes indicator (with a leave-page guard) on `/config`.
+- **Server-side ratings and "watched" state** — the panel now stores each file's star
+  rating and whether it has been played in `panel_state.json` next to the config (atomic
+  write, read-modify-write so two panels sharing a config directory do not clobber each
+  other). New endpoints: `POST /files/rate`, `POST /files/watched`,
+  `POST /files/organize-batch`, `POST /files/organize-watched` and
+  `POST /files/organize-root`. Entries are dropped when a file is organised or deleted.
+- **Multi-select and batch actions in the file list** — every row has a checkbox, the list
+  header has "select all", and a batch bar offers *organise selected*, *mark watched* and
+  *mark unwatched*. Each row also shows its saved rating and a 未看 / 已看 pair of tags;
+  playing a file marks it watched automatically.
+- **Phone client (`/m`)** — a minimal, installable page that only plays, rates and
+  organises watched videos, plus a sheet to set the organise target path. Ships with
+  `/manifest.webmanifest`, `/sw.js` and runtime-generated icons (served without basic auth
+  so the browser can fetch them); the service worker caches only the shell assets.
 
 ### Fixed
 

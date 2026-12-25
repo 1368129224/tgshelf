@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2563eb">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/180.png">
 <title>{{.Title}} — tgshelf</title>
 <script>
 (function () {
@@ -30,7 +34,7 @@
     --err-bg: #fef2f2;
     --err-line: #ef4444;
     --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .06);
-    --list-w: 340px;
+    --list-w: 66%;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
@@ -220,13 +224,15 @@
     max-width: 420px;
     animation: toast-in .18s ease-out;
   }
+  .toast.err { border-left-color: var(--err-line); }
   @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
   /* ---- /files workspace ---- */
   .workspace {
+    --list-w: 33.333%;
     display: grid;
-    grid-template-columns: var(--list-w) 6px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, var(--list-w)) 6px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     gap: 12px;
     height: calc(100vh - 80px);
     height: calc(100dvh - 80px);
@@ -242,6 +248,9 @@
     border-radius: 10px;
     overflow: hidden;
   }
+  /* Right column: organise form above the player, both spanning the same column. */
+  .sidepanel { grid-column: 3; grid-row: 1; justify-self: stretch; width: auto; align-self: start; }
+  .stage { grid-column: 3; grid-row: 2; }
   .listhead { padding: 10px 10px 8px; border-bottom: 1px solid var(--line); }
   .crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; }
   .crumbs .sep { color: var(--muted); }
@@ -276,6 +285,55 @@
   .items .item .n2 { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .items .item.is-dir .n1 { font-weight: 600; }
   .items .item .meta { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  /* Row checkbox: multi-select for the batch actions. */
+  .items .item .pick {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .items .item .rstars { flex: none; color: var(--star); font-size: 11px; letter-spacing: -1px; white-space: nowrap; }
+  .items .item .seen { flex: none; display: inline-flex; gap: 3px; }
+  .seentag {
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .seentag:hover { color: var(--text); border-color: var(--accent); filter: none; }
+  .seentag.on { background: var(--hover); color: var(--text); border-color: var(--line); font-weight: 600; }
+  .seentag[data-seen="1"].on { background: var(--ok-bg); color: var(--ok-line); border-color: var(--ok-line); }
+  .listsum .selall { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .listsum .selall input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+  .batchbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--line);
+    font-size: 12px;
+  }
+  .batchbar #sel-count { margin-right: auto; color: var(--text); font-weight: 600; }
+  .bbtn {
+    padding: 3px 9px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .bbtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); filter: none; }
   .items .item .mini {
     flex: none;
     color: var(--muted);
@@ -300,7 +358,7 @@
 
   .stage {
     grid-column: 3;
-    grid-row: 1;
+    grid-row: 2;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -360,25 +418,85 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  .sidepanel { grid-column: 3; grid-row: 2; justify-self: end; width: min(100%, 520px); }
   .sidepanel form {
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: 10px;
-    padding: 10px 12px;
+    padding: 14px 16px;
   }
-  .org-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-  .org-head .label { font-weight: 700; font-size: 13px; }
-  .org-head .target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
-  .org-row { display: flex; align-items: center; gap: 6px; }
-  .org-row input { padding: 6px 8px; font-size: 13px; }
-  .org-row .tag { flex: 0 0 34%; min-width: 0; }
-  .org-row .name { flex: 1; min-width: 0; }
-  .org-row button { padding: 6px 14px; flex: none; }
-  .org-foot { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--muted); }
+  .org-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; padding-bottom: 9px; border-bottom: 1px solid var(--line); }
+  .org-head .label { font-weight: 700; font-size: 14px; }
+  .org-head .target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; }
+  .org-grid { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
+  .org-grid .stars { flex: none; display: inline-flex; align-items: center; height: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); box-sizing: border-box; }
+  .org-grid .stars label { font-size: 19px; line-height: 1; }
+  .org-row input { padding: 7px 10px; font-size: 13px; box-sizing: border-box; height: 34px; }
+  .org-grid input.tag { flex: 0 1 125px; min-width: 56px; width: 125px; }
+  .name-wrap { position: relative; flex: 1 1 180px; min-width: 72px; }
+  .name-wrap .name { width: 100%; }
+  .dice-toggle {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .dice-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .dice-toggle:hover { border-color: var(--accent); }
+  .dice-toggle:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); box-shadow: 0 0 0 2px var(--accent-weak); }
+  .dice-toggle:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .org-row #org-submit { flex: none; height: 34px; box-sizing: border-box; padding: 0 16px; white-space: nowrap; }
+  .org-delete {
+    flex: none;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 14px;
+    white-space: nowrap;
+    border: 1px solid rgba(220, 38, 38, .4);
+    border-radius: 6px;
+    background: transparent;
+    color: #dc2626;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .org-delete:hover:not(:disabled) { background: rgba(220, 38, 38, .1); border-color: #dc2626; filter: none; }
+  .dest-wrap { flex: 0 1 190px; display: flex; align-items: center; gap: 4px; min-width: 104px; }
+  .dest {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 6px;
+    font-size: 13px;
+    background: var(--card);
+  }
+  .dest-add {
+    flex: none;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 8px;
+    border: 1px dashed var(--line);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .dest-add:hover { color: var(--accent); border-color: var(--accent); filter: none; }
+  .org-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 12px; color: var(--muted); }
   .org-foot .preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .org-foot .preview code { color: var(--text); }
-  .org-keys { margin-top: 6px; font-size: 11px; text-align: right; line-height: 1.9; }
+  .org-foot .preview code { color: var(--text); font-weight: 600; }
+  .org-foot .target-dir { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .org-foot .target-dir code { color: var(--muted); }
+  .org-keys { margin-top: 7px; font-size: 11px; text-align: right; line-height: 1.9; }
   .kbd {
     display: inline-block;
     padding: 0 5px;
@@ -391,11 +509,12 @@
   }
 
   @media (max-width: 900px) {
-    .workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(220px, 1fr) auto; height: auto; }
-    .filelist { grid-column: 1; grid-row: auto; max-height: 42vh; }
+    .workspace { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(220px, 1fr); height: auto; }
+    .filelist { grid-column: 1; grid-row: 1; max-height: 42vh; }
     .splitter { display: none; }
-    .stage { grid-column: 1; grid-row: auto; }
-    .sidepanel { grid-column: 1; grid-row: auto; justify-self: stretch; width: auto; }
+    .sidepanel { grid-column: 1; grid-row: 2; justify-self: stretch; width: auto; }
+    .org-grid { overflow-x: auto; padding-bottom: 4px; }
+    .stage { grid-column: 1; grid-row: 3; min-height: 260px; }
   }
 
   /* ---- config page ---- */
@@ -404,16 +523,88 @@
   /* Fields flow into as many columns as the width allows instead of one long column. */
   .cfg-layout .card {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-    gap: 14px 20px;
-    align-items: start;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+    align-items: stretch;
   }
-  .cfg-layout .card > h2 { grid-column: 1 / -1; margin-bottom: 0; position: relative; display: flex; align-items: center; gap: 8px; }
-  .cfg-layout .card > .hint { grid-column: 1 / -1; margin-top: 0; }
-  .cfg-layout .field, .cfg-layout .check { margin-bottom: 0; }
-  /* .row used to pair two fields with flex; inside the grid its children become cells. */
+  .cfg-layout .card > h2 {
+    grid-column: 1 / -1;
+    margin: 4px 0 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+  }
+  .cfg-layout .card > .hint {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 9px 12px;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+    background: var(--accent-weak);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  /* Each setting is a small tile: label, control and its explanation line up across
+     columns, and the hint sticks to the bottom when neighbouring controls differ.
+     .row uses display: contents so its children join the same grid. */
   .cfg-layout .row { display: contents; }
-  .cfg-layout textarea { min-height: 92px; }
+  .cfg-layout .field {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 11px 13px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--bg);
+    transition: border-color .12s, box-shadow .12s;
+  }
+  .cfg-layout .field:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-weak);
+  }
+  .cfg-layout .field > label {
+    margin: 0 0 7px;
+    font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--text);
+    letter-spacing: .01em;
+  }
+  .cfg-layout .field input, .cfg-layout .field select, .cfg-layout .field textarea {
+    background: var(--card);
+    border-color: var(--line);
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .cfg-layout .field .hint {
+    margin: 8px 0 0;
+    padding-top: 7px;
+    border-top: 1px dashed var(--line);
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
+  .cfg-layout .check {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    padding: 10px 13px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--bg);
+    transition: border-color .12s, background .12s;
+  }
+  .cfg-layout .check:has(input:checked) {
+    border-color: var(--accent);
+    background: var(--accent-weak);
+  }
+  .cfg-layout .check:focus-within { box-shadow: 0 0 0 3px var(--accent-weak); }
+  .cfg-layout .check label { font-size: 12.5px; font-weight: 500; cursor: pointer; }
+  .cfg-layout textarea { min-height: 84px; }
 
   /* "?" next to a category heading: explains what that group of settings does.
      CSS only (hover / keyboard focus), so it needs no JavaScript. */
@@ -473,6 +664,9 @@
   @media (min-width: 900px) {
     .cfg-layout .field:has(textarea) { grid-column: span 2; }
   }
+  @media (min-width: 1500px) {
+    .cfg-layout .card { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  }
   .cfg-nav { position: sticky; top: 72px; font-size: 13px; }
   .cfg-nav a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--muted); border-left: 2px solid transparent; }
   .cfg-nav a:hover { background: var(--hover); color: var(--text); text-decoration: none; }
@@ -506,6 +700,62 @@
 
   .player { width: 100%; max-height: 72vh; background: #000; border-radius: 8px; display: block; }
   .player-audio { width: 100%; display: block; }
+
+  /* ---- /m phone client ---- */
+  main.app { max-width: 720px; margin: 0 auto; padding: 12px 12px 40px; }
+  .m-top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .m-top .crumbs { flex: 1; min-width: 0; }
+  .m-link {
+    flex: none;
+    padding: 3px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .m-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .m-player video { width: 100%; max-height: 46vh; background: #000; border-radius: 8px; display: block; }
+  .m-player audio { width: 100%; display: block; }
+  .m-empty { color: var(--muted); text-align: center; padding: 26px 10px; font-size: 13px; }
+  .m-name { margin-top: 10px; font-size: 14px; font-weight: 600; word-break: break-all; }
+  .m-meta { margin-top: 2px; color: var(--muted); font-size: 12px; }
+  .m-stars { display: flex; gap: 4px; margin-top: 10px; }
+  .m-stars button {
+    flex: 1;
+    padding: 8px 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--line);
+    font-size: 22px;
+    line-height: 1;
+  }
+  .m-stars button:hover { filter: none; border-color: var(--accent); }
+  .m-stars button.on { color: var(--star); border-color: var(--star); }
+  .m-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .m-actions button { flex: 1 1 140px; padding: 10px 12px; }
+  .m-settings label { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 12px; }
+  .m-settings label:first-child { margin-top: 0; }
+  .m-settings .m-dest { display: flex; gap: 6px; }
+  .m-settings .m-dest select, .m-settings .m-dest input { flex: 1; min-width: 0; }
+  .m-settings .m-dest button { flex: none; }
+  .m-items { list-style: none; margin: 0; padding: 0; }
+  .m-items li { display: flex; align-items: center; gap: 8px; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+  .m-items li:last-child { border-bottom: 0; }
+  .m-items li.is-active { background: var(--accent-weak); border-radius: 6px; }
+  .m-items .ic { flex: none; width: 18px; text-align: center; font-size: 13px; opacity: .8; }
+  .m-items .m-cell { flex: 1; min-width: 0; }
+  .m-items .n1 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .m-items .n2 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+  .m-items .m-state { flex: none; text-align: right; color: var(--muted); font-size: 12px; }
+  .m-items .m-state .rstars { display: block; color: var(--star); letter-spacing: -1px; }
+  .m-items .m-state .m-seen.watched { color: var(--ok-line); font-weight: 600; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px 0 30px; }
 </style>
 </head>
@@ -515,6 +765,7 @@
   <nav>
     <a href="/config" class="{{navClass .Title `配置`}}">配置</a>
     <a href="/files" class="{{navClass .Title `文件`}}">文件</a>
+    <a href="/m" class="{{navClass .Title `手机`}}">手机版</a>
   </nav>
   <span class="spacer"></span>
   <button type="button" class="iconbtn" id="theme-toggle" title="切换深色 / 浅色" aria-label="切换深色 / 浅色">🌙</button>

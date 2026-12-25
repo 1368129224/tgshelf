@@ -26,6 +26,8 @@ type Entry struct {
 	Size    int64
 	ModTime time.Time
 	Media   string // "video" / "audio" when the file can be played in the browser
+	Stars   int    // rating saved by the panel, 0 when unrated
+	Watched bool   // true once the file has been played
 }
 
 // Crumb is one step of the breadcrumb navigation.

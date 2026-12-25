@@ -1,0 +1,312 @@
+{{template "head" .}}
+
+{{if .Err}}
+<div class="banner err">{{.Err}}</div>
+{{end}}
+
+{{if .Listing}}
+<div id="m-app" data-dir="{{.Listing.RelPath}}">
+
+  <div class="m-top">
+    <div class="crumbs">
+      <a href="/m">根目录</a>
+      {{range .Listing.Parts}}<span class="sep">/</span><a href="/m?path={{.RelPath}}">{{.Name}}</a>{{end}}
+    </div>
+    <a class="m-link" href="/files?path={{.Listing.RelPath}}">桌面版</a>
+  </div>
+
+  <div class="m-card m-player">
+    <video id="m-video" controls playsinline preload="metadata" hidden></video>
+    <audio id="m-audio" controls preload="metadata" hidden></audio>
+    <div class="m-empty" id="m-empty">点下面的文件开始播放</div>
+    <div class="m-name" id="m-name">未选择文件</div>
+    <div class="m-meta" id="m-meta"></div>
+    <div class="m-stars" id="m-stars" role="group" aria-label="评分">
+      <button type="button" data-star="1" aria-label="1 星">★</button>
+      <button type="button" data-star="2" aria-label="2 星">★</button>
+      <button type="button" data-star="3" aria-label="3 星">★</button>
+      <button type="button" data-star="4" aria-label="4 星">★</button>
+      <button type="button" data-star="5" aria-label="5 星">★</button>
+    </div>
+    <div class="m-actions">
+      <button type="button" id="m-organize">整理已观看视频</button>
+      <button type="button" class="btn-ghost" id="m-settings-toggle">设置整理目标路径</button>
+    </div>
+  </div>
+
+  <div class="m-card m-settings" id="m-settings" hidden>
+    <label for="m-root">整理根目录（organize.path）</label>
+    <div class="m-dest">
+      <input type="text" id="m-root" value="{{.OrganizeRoot}}" spellcheck="false">
+      <button type="button" id="m-root-save">保存</button>
+    </div>
+    <label for="m-dest">目标子目录（整理结果始终落在整理根目录下）</label>
+    <div class="m-dest">
+      <select id="m-dest">
+        <option value="">默认</option>
+        {{range .OrganizeTargets}}<option value="{{.}}">{{.}}</option>{{end}}
+      </select>
+      <button type="button" class="btn-ghost" id="m-dest-add">+ 新建</button>
+    </div>
+  </div>
+
+  <div class="m-card">
+    <ul class="m-items" id="m-items">
+      {{if .Listing.RelPath}}
+      <li>
+        <span class="ic">↩</span>
+        <span class="m-cell"><a class="n1" href="/m?path={{.Listing.ParentRel}}">../</a></span>
+      </li>
+      {{end}}
+      {{range .Listing.Entries}}
+      {{if .IsDir}}
+      <li>
+        <span class="ic">📁</span>
+        <span class="m-cell"><a class="n1" href="/m?path={{.RelPath}}">{{.Name}}</a></span>
+      </li>
+      {{else}}
+      <li class="m-file"
+          data-path="{{.RelPath}}"
+          data-kind="{{.Media}}"
+          data-file="{{.Name}}"
+          data-size-human="{{bytes .Size}}"
+          data-mtime-human="{{time .ModTime}}"
+          data-stars="{{.Stars}}"
+          data-watched="{{if .Watched}}1{{else}}0{{end}}">
+        <span class="ic">{{if eq .Media "video"}}🎬{{else if eq .Media "audio"}}🎵{{else}}📄{{end}}</span>
+        <span class="m-cell">
+          <a class="n1" href="/files/play?path={{.RelPath}}" data-pick>{{.Name}}</a>
+          {{if and (ne (orgName .Name) .Name) (ne (orgName .Name) "未命名")}}<span class="n2">{{orgName .Name}}</span>{{end}}
+        </span>
+        <span class="m-state">
+          <span class="rstars">{{starText .Stars}}</span>
+          <span class="m-seen{{if .Watched}} watched{{end}}">{{if .Watched}}已看{{else}}未看{{end}}</span>
+        </span>
+      </li>
+      {{end}}
+      {{end}}
+      {{if not .Listing.Entries}}
+      <li class="m-empty">这个目录是空的</li>
+      {{end}}
+    </ul>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var app = document.getElementById('m-app');
+  if (!app) return;
+
+  function byId(id) { return document.getElementById(id); }
+
+  var video = byId('m-video'), audio = byId('m-audio'), empty = byId('m-empty');
+  var nameEl = byId('m-name'), metaEl = byId('m-meta');
+  var starBox = byId('m-stars'), orgBtn = byId('m-organize');
+  var settingsToggle = byId('m-settings-toggle'), settings = byId('m-settings');
+  var rootInput = byId('m-root'), rootSave = byId('m-root-save');
+  var destSel = byId('m-dest'), destAdd = byId('m-dest-add');
+  var items = byId('m-items');
+  var current = null;
+
+  function postForm(url, body) {
+    return fetch(location.origin + url, { method: 'POST', body: body, credentials: 'same-origin' })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (d) {
+          if (!res.ok) throw new Error(d.error || ('HTTP ' + res.status));
+          return d;
+        });
+      });
+  }
+
+  function toast(text, kind) {
+    var box = document.querySelector('.toasts');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'toasts';
+      document.body.appendChild(box);
+    }
+    var el = document.createElement('div');
+    el.className = 'toast' + (kind === 'err' ? ' err' : '');
+    el.textContent = text;
+    box.appendChild(el);
+    window.setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 6000);
+  }
+
+  function starText(n) { return n > 0 ? ('★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n)) : ''; }
+
+  function renderStars(n) {
+    Array.prototype.forEach.call(starBox.querySelectorAll('button'), function (b) {
+      b.classList.toggle('on', Number(b.dataset.star) <= n);
+    });
+  }
+
+  function setRowState(li) {
+    var stars = li.querySelector('.rstars');
+    if (stars) stars.textContent = starText(Number(li.dataset.stars || 0));
+    var seen = li.querySelector('.m-seen');
+    if (seen) {
+      var on = li.dataset.watched === '1';
+      seen.textContent = on ? '已看' : '未看';
+      seen.classList.toggle('watched', on);
+    }
+  }
+
+  function markWatched(li, on) {
+    var body = new URLSearchParams();
+    body.set('path', li.dataset.path);
+    body.set('watched', on ? '1' : '0');
+    postForm('/files/watched', body).then(function () {
+      li.dataset.watched = on ? '1' : '0';
+      setRowState(li);
+    }).catch(function (err) { toast('保存状态失败：' + err.message, 'err'); });
+  }
+
+  function clearStage() {
+    current = null;
+    video.pause();
+    audio.pause();
+    video.hidden = true;
+    audio.hidden = true;
+    video.removeAttribute('src');
+    audio.removeAttribute('src');
+    empty.textContent = '点下面的文件开始播放';
+    empty.hidden = false;
+    nameEl.textContent = '未选择文件';
+    metaEl.textContent = '';
+    renderStars(0);
+  }
+
+  function play(li) {
+    Array.prototype.forEach.call(items.querySelectorAll('li.is-active'), function (n) {
+      n.classList.remove('is-active');
+    });
+    li.classList.add('is-active');
+    current = li;
+
+    nameEl.textContent = li.dataset.file;
+    metaEl.textContent = li.dataset.sizeHuman + ' · ' + li.dataset.mtimeHuman;
+    renderStars(Number(li.dataset.stars || 0));
+
+    var kind = li.dataset.kind;
+    if (kind !== 'video' && kind !== 'audio') {
+      video.hidden = true;
+      audio.hidden = true;
+      empty.textContent = '这个文件不能内嵌播放';
+      empty.hidden = false;
+      return;
+    }
+
+    var el = kind === 'audio' ? audio : video;
+    var other = kind === 'audio' ? video : audio;
+    other.pause();
+    other.hidden = true;
+    other.removeAttribute('src');
+    empty.hidden = true;
+    el.hidden = false;
+    el.src = location.origin + '/files/raw?path=' + encodeURIComponent(li.dataset.path);
+    var p = el.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+
+  [video, audio].forEach(function (el) {
+    el.addEventListener('playing', function () {
+      if (current && current.dataset.watched !== '1') markWatched(current, true);
+    });
+    el.addEventListener('error', function () {
+      if (el.hidden) return;
+      empty.textContent = '浏览器无法解码这个文件';
+      empty.hidden = false;
+    });
+  });
+
+  items.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[data-pick]') : null;
+    if (!a) return;
+    e.preventDefault();
+    var li = a.closest('li.m-file');
+    if (li) play(li);
+  });
+
+  starBox.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-star]') : null;
+    if (!b || !current) return;
+    var n = Number(b.dataset.star);
+    renderStars(n);
+    var body = new URLSearchParams();
+    body.set('path', current.dataset.path);
+    body.set('stars', String(n));
+    postForm('/files/rate', body).then(function () {
+      current.dataset.stars = String(n);
+      setRowState(current);
+    }).catch(function (err) { toast('保存评分失败：' + err.message, 'err'); });
+  });
+
+  // Move every watched video of this directory into the selected target.
+  orgBtn.addEventListener('click', function () {
+    if (orgBtn.disabled) return;
+    orgBtn.disabled = true;
+    var body = new URLSearchParams();
+    body.set('dir', app.getAttribute('data-dir') || '');
+    body.set('target_subdir', destSel ? destSel.value : '');
+
+    postForm('/files/organize-watched', body).then(function (d) {
+      var gone = {};
+      (d.moved || []).forEach(function (m) { gone[m.path] = true; });
+      Array.prototype.forEach.call(items.querySelectorAll('li.m-file'), function (li) {
+        if (gone[li.dataset.path] && li.parentNode) li.parentNode.removeChild(li);
+      });
+      if (current && !items.contains(current)) clearStage();
+
+      var failed = d.failed || [];
+      toast('已整理 ' + (d.moved || []).length + ' 个文件' + (failed.length ? '，失败 ' + failed.length + ' 个' : ''), failed.length ? 'err' : '');
+      failed.slice(0, 3).forEach(function (f) { toast(f.path + '：' + f.error, 'err'); });
+    }).catch(function (err) {
+      toast('整理失败：' + err.message, 'err');
+    }).then(function () {
+      orgBtn.disabled = false;
+    });
+  });
+
+  settingsToggle.addEventListener('click', function () { settings.hidden = !settings.hidden; });
+
+  rootSave.addEventListener('click', function () {
+    var value = rootInput.value.trim();
+    if (!value) { toast('整理目标目录不能为空', 'err'); return; }
+    var body = new URLSearchParams();
+    body.set('path', value);
+    postForm('/files/organize-root', body).then(function (d) {
+      rootInput.value = d.root || value;
+      toast('整理目标目录已保存：' + (d.root || value));
+    }).catch(function (err) { toast('保存失败：' + err.message, 'err'); });
+  });
+
+  destAdd.addEventListener('click', function () {
+    var dir = window.prompt('在整理根目录下新建子目录（只填名称）');
+    if (!dir) return;
+    dir = dir.trim();
+    var body = new URLSearchParams();
+    body.set('dir', dir);
+    postForm('/files/targets', body).then(function () {
+      var found = false;
+      Array.prototype.forEach.call(destSel.options, function (o) { if (o.value === dir) found = true; });
+      if (!found) {
+        var opt = document.createElement('option');
+        opt.value = dir;
+        opt.textContent = dir;
+        destSel.appendChild(opt);
+      }
+      destSel.value = dir;
+      toast('已新建并选中：' + dir);
+    }).catch(function (err) { toast('新建目录失败：' + err.message, 'err'); });
+  });
+
+  // The service worker only makes sense on a secure origin; on plain HTTP the page still
+  // works, it just cannot be installed.
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  }
+})();
+</script>
+{{end}}
+{{template "foot" .}}

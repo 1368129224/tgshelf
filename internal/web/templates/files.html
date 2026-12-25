@@ -8,7 +8,7 @@
 {{end}}
 
 {{if .Listing}}
-<div class="workspace" id="workspace" data-dir="{{.Listing.RelPath}}" data-template="{{.OrganizeTemplate}}">
+<div class="workspace" id="workspace" data-dir="{{.Listing.RelPath}}" data-organize-root="{{.OrganizeRoot}}" data-template="{{.OrganizeTemplate}}" data-check="/files/check">
 
   <aside class="filelist">
     <div class="listhead">
@@ -23,11 +23,18 @@
           <option value="size">大小 ↓</option>
           <option value="new">最新</option>
           <option value="old">最早</option>
+          <option value="stars">评分</option>
         </select>
       </div>
       <div class="listsum">
-        <span id="shown">{{.Listing.Files}} 个文件 · {{bytes .Listing.TotalSize}}</span>
+        <label class="selall"><input type="checkbox" id="sel-all" aria-label="全选当前列表"><span id="shown">{{.Listing.Files}} 个文件 · {{bytes .Listing.TotalSize}}</span></label>
         <span>当前目录</span>
+      </div>
+      <div class="batchbar" id="batchbar" hidden>
+        <span id="sel-count">已选 0</span>
+        <button type="button" class="bbtn" id="batch-organize" title="把所选文件整理到下方选择的目标目录">整理所选</button>
+        <button type="button" class="bbtn" id="batch-seen" title="把所选文件标记为已看">标记已看</button>
+        <button type="button" class="bbtn" id="batch-unseen" title="把所选文件标记为未看">标记未看</button>
       </div>
     </div>
 
@@ -55,14 +62,22 @@
           data-size="{{.Size}}"
           data-mtime="{{.ModTime.Unix}}"
           data-size-human="{{bytes .Size}}"
-          data-mtime-human="{{time .ModTime}}">
+          data-mtime-human="{{time .ModTime}}"
+          data-stars="{{.Stars}}"
+          data-watched="{{if .Watched}}1{{else}}0{{end}}">
+        <input type="checkbox" class="pick" aria-label="选择 {{.Name}}" title="选择（可多选）">
         <span class="ic">{{if eq .Media "video"}}🎬{{else if eq .Media "audio"}}🎵{{else}}📄{{end}}</span>
         <a class="name" href="/files/play?path={{.RelPath}}" data-pick title="{{.Name}}">
           <span class="n1">{{.Name}}</span>
           {{if and (ne (orgName .Name) .Name) (ne (orgName .Name) "未命名")}}<span class="n2">{{orgName .Name}}</span>{{end}}
         </a>
+        <span class="rstars" title="{{if .Stars}}评分 {{.Stars}} 星{{else}}未评分{{end}}">{{starText .Stars}}</span>
         <span class="meta">{{bytes .Size}}</span>
         <a class="mini" href="/files/download?path={{.RelPath}}" title="下载原文件" aria-label="下载 {{.Name}}">⬇</a>
+        <span class="seen">
+          <button type="button" class="seentag{{if not .Watched}} on{{end}}" data-seen="0" title="标记为未看">未看</button>
+          <button type="button" class="seentag{{if .Watched}} on{{end}}" data-seen="1" title="标记为已看">已看</button>
+        </span>
       </li>
       {{end}}
       {{end}}
@@ -111,15 +126,29 @@
         <span class="label">整理</span>
         <span class="target" id="org-target">未选择文件</span>
       </div>
-      <div class="org-row">
+      <div class="org-row org-grid">
         <div class="stars" id="org-stars" role="radiogroup" aria-label="星级">{{stars "org-star" 4}}</div>
         <input class="tag" type="text" name="tag" id="org-tag" placeholder="tag" spellcheck="false" required>
-        <input class="name" type="text" name="name" id="org-name" placeholder="名字" spellcheck="false" required>
+        <div class="name-wrap">
+          <input class="name" type="text" id="org-name" placeholder="名字" spellcheck="false" required>
+          <input type="hidden" name="name" id="org-name-submit">
+        </div>
+        <label class="dice-toggle" title="勾选后整理时自动在名字末尾追加 6 位随机后缀，避免重名（不改输入框）">
+          <input type="checkbox" id="org-dice">🎲
+        </label>
+        <div class="dest-wrap">
+          <select class="dest" name="target_subdir" id="org-dest-select" aria-label="目标目录" title="目标目录（始终在整理根目录下）">
+            <option value="" selected>默认</option>
+            {{range .OrganizeTargets}}<option value="{{.}}">{{.}}</option>{{end}}
+          </select>
+          <button type="button" class="dest-add" id="org-target-add" title="在整理根目录下新建子目录">+ 新建</button>
+        </div>
         <button type="submit" id="org-submit" disabled>整理</button>
+        <button type="button" class="org-delete" id="org-delete" title="删除当前文件（不可恢复，不二次确认）" disabled>删除</button>
       </div>
       <div class="org-foot">
         <span class="preview">→ <code id="org-preview">…</code></span>
-        <span title="整理后的目标目录">目标 <code>{{.OrganizeRoot}}</code></span>
+        <span class="target-dir" title="整理后的目标目录">目标 <code id="org-dest">{{.OrganizeRoot}}</code></span>
       </div>
     </form>
     <div class="org-keys muted">
@@ -148,11 +177,30 @@
   var rateSel = byId('rate'), loopBtn = byId('loop'), fsBtn = byId('fs');
 
   var form = byId('organize-form'), pathInput = byId('org-path'), target = byId('org-target');
-  var tagInput = byId('org-tag'), nameInput = byId('org-name'), previewEl = byId('org-preview');
-  var submit = byId('org-submit'), starBox = byId('org-stars');
+  var tagInput = byId('org-tag'), nameInput = byId('org-name'), nameSubmit = byId('org-name-submit');
+  var previewEl = byId('org-preview');
+  var diceBtn = byId('org-dice'), destEl = byId('org-dest'), destSel = byId('org-dest-select');
+  var addTargetBtn = byId('org-target-add');
+  var submit = byId('org-submit'), delBtn = byId('org-delete'), starBox = byId('org-stars');
 
+  // Six-character random suffix appended to the name to avoid collisions.
+  var DICE_RE = /-[a-z0-9]{6}$/;
+  var alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  function randomSuffix() {
+    var buf = new Uint8Array(6), out = '';
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(buf);
+    } else {
+      for (var k = 0; k < 6; k++) buf[k] = Math.floor(Math.random() * 256);
+    }
+    for (var i = 0; i < 6; i++) out += alphabet[buf[i] % alphabet.length];
+    return '-' + out;
+  }
   var list = byId('items'), filter = byId('filter'), sortSel = byId('sort'), shown = byId('shown');
+  var initialTotal = list.querySelectorAll('li.item[data-path]').length;
   var noResult = byId('noresult'), splitter = byId('splitter');
+  var selAll = byId('sel-all'), batchbar = byId('batchbar'), selCount = byId('sel-count');
+  var batchOrg = byId('batch-organize'), batchSeen = byId('batch-seen'), batchUnseen = byId('batch-unseen');
 
   var defaultSummary = shown.textContent;
   var current = null;
@@ -196,13 +244,16 @@
       if (match) visible++;
     });
     noResult.hidden = !(q && visible === 0);
-    shown.textContent = q ? ('显示 ' + visible + ' / ' + total) : defaultSummary;
+    if (q) shown.textContent = '显示 ' + visible + ' / ' + total;
+    else shown.textContent = total === initialTotal ? defaultSummary : (total + ' 个文件');
+    updateSelection();
   }
 
   function sortRows() {
     var mode = sortSel.value;
     var items = Array.prototype.slice.call(list.querySelectorAll('li.item[data-path]'));
     items.sort(function (a, b) {
+      if (mode === 'stars') return Number(b.dataset.stars || 0) - Number(a.dataset.stars || 0);
       if (mode === 'size') return Number(b.dataset.size) - Number(a.dataset.size);
       if (mode === 'new') return Number(b.dataset.mtime) - Number(a.dataset.mtime);
       if (mode === 'old') return Number(a.dataset.mtime) - Number(b.dataset.mtime);
@@ -235,7 +286,7 @@
     stageDL.hidden = false;
 
     if (kind !== 'video' && kind !== 'audio') {
-      showEmpty('这个文件不能内嵌播放', '右下角可以改名整理，或点右上角的「下载」');
+      showEmpty('这个文件不能内嵌播放', '上方可以改名整理，或点右上角的「下载」');
       return;
     }
 
@@ -259,16 +310,18 @@
 
   function bindMedia(el) {
     el.addEventListener('waiting', function () { if (!el.hidden) spin.hidden = false; });
-    el.addEventListener('playing', function () { spin.hidden = true; });
+    el.addEventListener('playing', function () {
+      spin.hidden = true;
+      // Playing a file marks it as watched, which is what the 未看/已看 tags show.
+      if (current && current.dataset.watched !== '1') markWatched(current, true);
+    });
     el.addEventListener('canplay', function () { spin.hidden = true; });
     el.addEventListener('loadeddata', function () { spin.hidden = true; });
     el.addEventListener('error', function () {
       if (el.hidden) return;
       showEmpty('浏览器无法解码这个文件', '点右上角的「下载」，用本地播放器打开');
     });
-    el.addEventListener('ended', function () {
-      if (!el.loop) move(1);
-    });
+    // Playback stops at the end of the file: never auto-advance to the next one.
   }
 
   function togglePlay() {
@@ -314,6 +367,7 @@
     var tpl = ws.getAttribute('data-template') || '';
     var tag = tagInput.value.trim();
     var name = nameInput.value.trim();
+    if (diceBtn.checked) name += '-xxxxxx';
     var out = tpl
       ? tpl.replace(placeholder('Stars'), fill(currentStars()))
            .replace(placeholder('Tag'), fill(tag))
@@ -323,18 +377,317 @@
     var ext = current ? (current.dataset.ext || '') : '';
     if (ext && out.toLowerCase().slice(-ext.length) !== ext.toLowerCase()) out += ext;
     previewEl.textContent = out || '…';
-    previewEl.title = out;
+    previewEl.title = diceBtn.checked ? '整理时自动生成 6 位随机后缀（输入框内容不变）' : out;
   }
 
   function fillForm(li) {
     pathInput.value = li.dataset.path;
     tagInput.value = li.dataset.tag;
-    nameInput.value = li.dataset.name;
-    setStars(lastStars);
+    nameInput.value = load('tgshelf.name') || li.dataset.name;
+    var rowStars = Number(li.dataset.stars || 0);
+    setStars(rowStars > 0 ? rowStars : lastStars);
     target.textContent = li.dataset.file;
     target.title = li.dataset.file;
     submit.disabled = false;
+    delBtn.disabled = false;
+    updatePreview();
   }
+
+  function selectedDir() {
+    return destSel ? destSel.value : '';
+  }
+  function resolvedDestDir() {
+    var root = (ws.getAttribute('data-organize-root') || '').replace(/\/+$/, '');
+    var sub = selectedDir();
+    return (root + '/' + sub).replace(/\/+/g, '/');
+  }
+  function updateDest() {
+    if (destEl) destEl.textContent = resolvedDestDir();
+  }
+
+  // Ask the server whether the exact rendered name is free. The browser only mirrors
+  // the template for the live preview, so the server is authoritative for collisions.
+  function nameTaken(name) {
+    var check = ws.getAttribute('data-check');
+    if (!current || !check) return Promise.resolve(false);
+    return fetch(location.origin + check + '?name=' + encodeURIComponent(name) + '&dir=' + encodeURIComponent(resolvedDestDir()), {
+      credentials: 'same-origin'
+    }).then(function (res) {
+      if (!res.ok) return false;
+      return res.json().then(function (d) { return !!d.exists; });
+    }).catch(function () { return false; });
+  }
+
+  function renderedName(name) {
+    var tpl = ws.getAttribute('data-template') || '';
+    var tag = tagInput.value.trim();
+    var out = tpl
+      ? tpl.replace(placeholder('Stars'), fill(currentStars()))
+           .replace(placeholder('Tag'), fill(tag))
+           .replace(placeholder('Name'), fill(name))
+      : (tag + '-' + name);
+    var ext = current ? (current.dataset.ext || '') : '';
+    if (ext && out.toLowerCase().slice(-ext.length) !== ext.toLowerCase()) out += ext;
+    return out;
+  }
+
+  // On submit, compute the actual name in a hidden field: the visible input is never
+  // modified. When the dice is checked, keep generating a 6-char suffix until the
+  // destination is free; otherwise only regenerate if the exact name collides.
+  form.addEventListener('submit', function (e) {
+    var visible = fileRows();
+    var idx = current ? visible.indexOf(current) : 0;
+    try {
+      sessionStorage.setItem('tgshelf.advance', JSON.stringify({
+        dir: ws.getAttribute('data-dir') || '',
+        idx: idx < 0 ? 0 : idx
+      }));
+    } catch (err) {}
+
+    if (!current || !nameInput.value.trim()) return;
+    var base = nameInput.value.trim().replace(DICE_RE, '');
+    var tries = 0;
+    e.preventDefault();
+    submit.disabled = true;
+
+    function attempt() {
+      var candidate = base;
+      if (diceBtn.checked || tries > 0) candidate = base + randomSuffix();
+      nameSubmit.value = candidate;
+      return nameTaken(renderedName(candidate)).then(function (taken) {
+        if (!taken || ++tries >= 12) {
+          submit.disabled = false;
+          form.submit();
+          return;
+        }
+        attempt();
+      });
+    }
+    attempt();
+  });
+
+  diceBtn.addEventListener('change', function () {
+    store('tgshelf.dice', diceBtn.checked ? '1' : '0');
+    updatePreview();
+  });
+
+  nameInput.addEventListener('input', function () {
+    store('tgshelf.name', nameInput.value);
+  });
+
+  if (destSel) destSel.addEventListener('change', function () {
+    store('tgshelf.dest', destSel.value);
+    updateDest();
+  });
+
+  if (addTargetBtn) addTargetBtn.addEventListener('click', function () {
+    var dir = window.prompt('在整理根目录下新建子目录（只填名称）');
+    if (!dir) return;
+    dir = dir.trim();
+    var body = new URLSearchParams();
+    body.set('dir', dir);
+    fetch(location.origin + '/files/targets', { method: 'POST', body: body, credentials: 'same-origin' })
+      .then(function (res) { return res.ok ? res.json() : Promise.reject(new Error('save failed')); })
+      .then(function () {
+        var found = false;
+        Array.prototype.forEach.call(destSel.options, function (o) {
+          if (o.value === dir) found = true;
+        });
+        if (!found) {
+          var opt = document.createElement('option');
+          opt.value = dir;
+          opt.textContent = dir;
+          destSel.appendChild(opt);
+        }
+        destSel.value = dir;
+        store('tgshelf.dest', dir);
+        updateDest();
+      })
+      .catch(function () { window.alert('新建目录失败，请在配置页 [organize] targets 中手动添加'); });
+  });
+
+  // ---- per-file state: rating + watched (both saved on the server) ----
+
+  function postForm(url, body) {
+    return fetch(location.origin + url, { method: 'POST', body: body, credentials: 'same-origin' })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (d) {
+          if (!res.ok) throw new Error(d.error || ('HTTP ' + res.status));
+          return d;
+        });
+      });
+  }
+
+  function toast(text, kind) {
+    var box = document.querySelector('.toasts');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'toasts';
+      document.body.appendChild(box);
+    }
+    var el = document.createElement('div');
+    el.className = 'toast' + (kind === 'err' ? ' err' : '');
+    el.textContent = text;
+    box.appendChild(el);
+    window.setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 6000);
+  }
+
+  function renderRowStars(li) {
+    var el = li.querySelector('.rstars');
+    if (!el) return;
+    var n = Number(li.dataset.stars || 0);
+    el.textContent = n > 0 ? ('★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n)) : '';
+    el.title = n > 0 ? ('评分 ' + n + ' 星') : '未评分';
+  }
+
+  function saveRating(li, value) {
+    if (!li) return;
+    var body = new URLSearchParams();
+    body.set('path', li.dataset.path);
+    body.set('stars', String(value));
+    postForm('/files/rate', body).then(function () {
+      li.dataset.stars = String(value);
+      renderRowStars(li);
+    }).catch(function (err) { toast('保存评分失败：' + err.message, 'err'); });
+  }
+
+  function setRowWatched(li, on) {
+    li.dataset.watched = on ? '1' : '0';
+    Array.prototype.forEach.call(li.querySelectorAll('.seentag'), function (b) {
+      b.classList.toggle('on', (b.dataset.seen === '1') === on);
+    });
+  }
+
+  function markWatched(li, on) {
+    if (!li) return;
+    var body = new URLSearchParams();
+    body.set('path', li.dataset.path);
+    body.set('watched', on ? '1' : '0');
+    postForm('/files/watched', body).then(function () {
+      setRowWatched(li, on);
+    }).catch(function (err) { toast('保存状态失败：' + err.message, 'err'); });
+  }
+
+  // ---- multi-select + batch actions ----
+
+  function selectedRows() {
+    return Array.prototype.filter.call(list.querySelectorAll('li.item[data-path]'), function (li) {
+      var box = li.querySelector('.pick');
+      return box && box.checked;
+    });
+  }
+
+  function updateSelection() {
+    var rows = selectedRows();
+    selCount.textContent = '已选 ' + rows.length;
+    batchbar.hidden = rows.length === 0;
+    var visible = fileRows();
+    selAll.checked = visible.length > 0 && visible.every(function (li) {
+      var box = li.querySelector('.pick');
+      return box && box.checked;
+    });
+  }
+
+  // Rows left the list (deleted or organised): refresh the counters and, when the file
+  // that was playing is gone, fall back to a neighbour or to the empty stage.
+  function afterRowsRemoved(idx) {
+    applyFilter();
+    updateSelection();
+    if (current && list.contains(current)) return;
+    current = null;
+    video.pause();
+    audio.pause();
+    var rest = fileRows();
+    if (rest.length) {
+      select(rest[Math.min(Math.max(idx || 0, 0), rest.length - 1)]);
+      return;
+    }
+    showEmpty('当前目录没有可显示的文件', '');
+    stageName.textContent = '未选择文件';
+    stageMeta.textContent = '';
+    stageDL.hidden = true;
+    target.textContent = '未选择文件';
+    submit.disabled = true;
+    delBtn.disabled = true;
+  }
+
+  selAll.addEventListener('change', function () {
+    fileRows().forEach(function (li) {
+      var box = li.querySelector('.pick');
+      if (box) box.checked = selAll.checked;
+    });
+    updateSelection();
+  });
+
+  function batchSetWatched(on) {
+    var rows = selectedRows();
+    if (!rows.length) return;
+    var body = new URLSearchParams();
+    rows.forEach(function (li) { body.append('path', li.dataset.path); });
+    body.set('watched', on ? '1' : '0');
+    postForm('/files/watched', body).then(function () {
+      rows.forEach(function (li) { setRowWatched(li, on); });
+    }).catch(function (err) { toast('批量标记失败：' + err.message, 'err'); });
+  }
+
+  batchSeen.addEventListener('click', function () { batchSetWatched(true); });
+  batchUnseen.addEventListener('click', function () { batchSetWatched(false); });
+
+  batchOrg.addEventListener('click', function () {
+    var rows = selectedRows();
+    if (!rows.length || batchOrg.disabled) return;
+    var body = new URLSearchParams();
+    rows.forEach(function (li) { body.append('path', li.dataset.path); });
+    body.set('target_subdir', selectedDir());
+    if (diceBtn.checked) body.set('suffix', '1');
+    var idx = current ? fileRows().indexOf(current) : 0;
+    batchOrg.disabled = true;
+
+    postForm('/files/organize-batch', body).then(function (d) {
+      var gone = {};
+      (d.moved || []).forEach(function (m) { gone[m.path] = true; });
+      Array.prototype.forEach.call(list.querySelectorAll('li.item[data-path]'), function (li) {
+        if (gone[li.dataset.path] && li.parentNode) li.parentNode.removeChild(li);
+      });
+      afterRowsRemoved(idx);
+
+      var failed = d.failed || [];
+      toast('已整理 ' + (d.moved || []).length + ' 个文件' + (failed.length ? '，失败 ' + failed.length + ' 个' : ''), failed.length ? 'err' : '');
+      failed.slice(0, 3).forEach(function (f) { toast(f.path + '：' + f.error, 'err'); });
+    }).catch(function (err) {
+      toast('批量整理失败：' + err.message, 'err');
+    }).then(function () {
+      batchOrg.disabled = false;
+    });
+  });
+
+  // Delete immediately (no confirm dialog) and move on to the next file in the list.
+  delBtn.addEventListener('click', function () {
+    if (!current || delBtn.disabled) return;
+    var victim = current;
+    var body = new URLSearchParams();
+    body.set('path', victim.dataset.path);
+    delBtn.disabled = true;
+
+    fetch(location.origin + '/files/delete', {
+      method: 'POST',
+      body: body,
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (t) { throw new Error(t.trim() || ('HTTP ' + res.status)); });
+      }
+      var idx = fileRows().indexOf(victim);
+      if (victim.parentNode) victim.parentNode.removeChild(victim);
+      afterRowsRemoved(idx);
+    }).catch(function (err) {
+      delBtn.disabled = false;
+      window.alert('删除失败：' + (err && err.message ? err.message : err));
+    });
+  });
+
+  updateDest();
 
   // ---- selection ----
 
@@ -361,11 +714,21 @@
   // ---- wiring ----
 
   list.addEventListener('click', function (e) {
+    var seen = e.target.closest ? e.target.closest('.seentag') : null;
+    if (seen) {
+      var row = seen.closest('li.item');
+      if (row) markWatched(row, seen.dataset.seen === '1');
+      return;
+    }
     var a = e.target.closest ? e.target.closest('a[data-pick]') : null;
     if (!a) return;
     e.preventDefault();
     var li = a.closest('li.item');
     if (li) select(li);
+  });
+
+  list.addEventListener('change', function (e) {
+    if (e.target && e.target.classList && e.target.classList.contains('pick')) updateSelection();
   });
 
   filter.addEventListener('input', applyFilter);
@@ -393,19 +756,11 @@
 
   tagInput.addEventListener('input', updatePreview);
   nameInput.addEventListener('input', updatePreview);
-  starBox.addEventListener('change', function () { lastStars = currentStars(); store('tgshelf.stars', lastStars); updatePreview(); });
-
-  form.addEventListener('submit', function () {
-    // Remember where we were so the reload after the move lands on the next file instead
-    // of jumping back to the top of the list.
-    var visible = fileRows();
-    var idx = current ? visible.indexOf(current) : 0;
-    try {
-      sessionStorage.setItem('tgshelf.advance', JSON.stringify({
-        dir: ws.getAttribute('data-dir') || '',
-        idx: idx < 0 ? 0 : idx
-      }));
-    } catch (e) {}
+  starBox.addEventListener('change', function () {
+    lastStars = currentStars();
+    store('tgshelf.stars', lastStars);
+    updatePreview();
+    saveRating(current, lastStars);
   });
 
   document.addEventListener('keydown', function (e) {
@@ -429,7 +784,7 @@
     else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
     else if (e.key === 'f') { e.preventDefault(); fullscreen(); }
     else if (e.key === '/') { e.preventDefault(); filter.focus(); filter.select(); }
-    else if (e.key >= '1' && e.key <= '5') { setStars(e.key); }
+    else if (e.key >= '1' && e.key <= '5') { setStars(e.key); saveRating(current, e.key); }
   });
 
   if (splitter) {
@@ -440,7 +795,7 @@
       splitter.classList.add('is-dragging');
 
       function onMove(ev) {
-        var w = Math.min(Math.max(startW + ev.clientX - startX, 200), window.innerWidth * 0.6);
+        var w = Math.min(Math.max(startW + ev.clientX - startX, 260), window.innerWidth * 0.6);
         ws.style.setProperty('--list-w', Math.round(w) + 'px');
       }
       function onUp() {
@@ -464,13 +819,28 @@
   if (load('tgshelf.loop') === '1') loopBtn.click();
   var savedStars = load('tgshelf.stars');
   if (savedStars) lastStars = savedStars;
+  var savedDice = load('tgshelf.dice');
+  if (savedDice === '1') diceBtn.checked = true;
+  var savedName = load('tgshelf.name');
+  if (savedName) nameInput.value = savedName;
+  var savedDest = load('tgshelf.dest');
+  if (savedDest && destSel) {
+    var foundDest = false;
+    Array.prototype.forEach.call(destSel.options, function (o) {
+      if (o.value === savedDest) foundDest = true;
+    });
+    if (foundDest) destSel.value = savedDest;
+  }
   var savedSort = load('tgshelf.sort');
   if (savedSort) sortSel.value = savedSort;
   var savedWidth = load('tgshelf.listw');
-  if (savedWidth && /^\d+px$/.test(savedWidth)) ws.style.setProperty('--list-w', savedWidth);
+  if (savedWidth && /^\d+px$/.test(savedWidth) && parseInt(savedWidth, 10) >= 260) {
+    ws.style.setProperty('--list-w', savedWidth);
+  }
 
   sortRows();
   applyFilter();
+  updateSelection();
 
   // ---- after an organise round trip ----
 

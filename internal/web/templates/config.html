@@ -26,7 +26,7 @@
 <form method="post" action="/config" id="config-form">
 
   <div class="card" id="sec-basic">
-    <h2>基础<button type="button" class="q" aria-label="基础：配置项作用" aria-describedby="tip-basic">?<span class="q-tip" id="tip-basic" role="tooltip">机器人身份与文件落盘位置。bot_token 决定哪个 bot 收发消息；download_path 是所有下载文件的根目录；tags 是根目录下按标签分的子目录；proxy_url 让 Telegram 走代理；debug 打开详细日志。改完需重启 tgshelf。</span></button></h2>
+    <h2>基础<button type="button" class="q" aria-label="基础：配置项作用" aria-describedby="tip-basic">?<span class="q-tip" id="tip-basic" role="tooltip">机器人身份与文件落盘位置。bot_token 决定哪个 bot 收发消息；download_path 是所有下载文件的根目录；organize.path 是「整理」后文件的落盘目录（与 [organize] 的 path 是同一项）；tags 是根目录下按标签分的子目录；proxy_url 让 Telegram 走代理；debug 打开详细日志。改完需重启 tgshelf。</span></button></h2>
 
     <div class="field">
       <label for="bot_token">bot_token</label>
@@ -38,6 +38,12 @@
       <label for="download_path">download_path</label>
       <input type="text" id="download_path" name="download_path" value="{{.Cfg.DownloadPath}}" spellcheck="false">
       <div class="hint">下载根目录；容器内通常是 /downloads</div>
+    </div>
+
+    <div class="field">
+      <label for="organize.path-basic">整理目标目录（organize.path）</label>
+      <input type="text" id="organize.path-basic" name="organize.path" value="{{.Cfg.Organize.Path}}" spellcheck="false">
+      <div class="hint">「整理」后的文件落盘目录；容器内 ./organized 即 /organized，需要挂载</div>
     </div>
 
     <div class="field">
@@ -139,12 +145,14 @@
   </div>
 
   <div class="card" id="sec-organize">
-    <h2>[organize]<button type="button" class="q" aria-label="organize：配置项作用" aria-describedby="tip-organize">?<span class="q-tip" id="tip-organize" role="tooltip">面板「整理」动作的规则。path 是整理后文件的根目录（容器内 ./organized 即 /organized，必须挂载，否则容器重建就丢）；template 是新文件名模板，可用 {{`{{ .Stars }}`}}、{{`{{ .Tag }}`}}、{{`{{ .Name }}`}}，原扩展名自动保留。</span></button></h2>
+    <h2>[organize]<button type="button" class="q" aria-label="organize：配置项作用" aria-describedby="tip-organize">?<span class="q-tip" id="tip-organize" role="tooltip">面板「整理」动作的规则。整理目标目录（path）在「基础」里设置；targets 是可选的额外目标目录，文件页用单选框切换并可用「+ 添加目录」新增；template 是新文件名模板，可用 {{`{{ .Stars }}`}}、{{`{{ .Tag }}`}}、{{`{{ .Name }}`}}，原扩展名自动保留。</span></button></h2>
+
+    <div class="hint">整理目标目录已移到「<a href="#organize.path-basic">基础</a>」（<code>organize.path</code>）。</div>
 
     <div class="field">
-      <label for="organize.path">path</label>
-      <input type="text" id="organize.path" name="organize.path" value="{{.Cfg.Organize.Path}}" spellcheck="false">
-      <div class="hint">整理后的根目录（相对进程工作目录；容器内 ./organized 即 /organized，需要挂载）</div>
+      <label for="organize.targets">整理目标目录选项（targets）</label>
+      <textarea id="organize.targets" name="organize.targets" spellcheck="false">{{.Targets}}</textarea>
+      <div class="hint">每行一个，格式「显示名=相对目录」或直接写目录；相对路径以整理目标目录为基准，文件页「+ 添加目录」会写到这里</div>
     </div>
 
     <div class="field">

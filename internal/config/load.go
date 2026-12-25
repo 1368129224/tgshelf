@@ -213,6 +213,10 @@ kinds = []
 # working directory, like download_path; inside the container "./organized" is /organized).
 # It must be writable by the container user - mount it in docker-compose.
 path = "./organized"
+# Optional destination directories for the file workspace's radio choices. Each entry is
+# "Label=subdir" (or just "subdir"); relative paths resolve against path, absolute paths
+# are used as-is. The "+ 添加目录" button appends here.
+targets = []
 # File name rule. Fields: {{ .Stars }} (1-5), {{ .Tag }}, {{ .Name }}.
 # The original extension is appended automatically.
 template = '{{ .Stars }}星-{{ .Tag }}-{{ .Name }}'

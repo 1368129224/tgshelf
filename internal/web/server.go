@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -41,16 +42,20 @@ type Options struct {
 	// OrganizeRoot overrides the target directory of the "整理" action. Empty means "use
 	// the config's organize.path".
 	OrganizeRoot string
+	// StatePath is the JSON file holding the panel's per-file state (ratings and the
+	// "watched" flag). Empty means "<dir of ConfigPath>/panel_state.json".
+	StatePath string
 	// Logger receives request errors; nil means no logging.
 	Logger *zap.Logger
 }
 
 // Server is the management panel: a config editor plus a browser for the download root.
 type Server struct {
-	opts Options
-	log  *zap.Logger
-	mux  *http.ServeMux
-	tmpl *template.Template
+	opts  Options
+	log   *zap.Logger
+	mux   *http.ServeMux
+	tmpl  *template.Template
+	store *stateStore
 }
 
 // New builds the panel and its routes.
@@ -77,22 +82,49 @@ func New(opts Options) (*Server, error) {
 		"navClass":  navClass,
 		"mainClass": mainClass,
 		"stars":     starInputs,
+		"starText":  starText,
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("web: parse templates: %w", err)
 	}
 
-	s := &Server{opts: opts, log: log, mux: http.NewServeMux(), tmpl: tmpl}
+	statePath := strings.TrimSpace(opts.StatePath)
+	if statePath == "" {
+		statePath = filepath.Join(filepath.Dir(opts.ConfigPath), DefaultStateFile)
+	}
+
+	s := &Server{
+		opts:  opts,
+		log:   log,
+		mux:   http.NewServeMux(),
+		tmpl:  tmpl,
+		store: newStateStore(statePath),
+	}
 	s.routes()
 	return s, nil
 }
 
 // Handler returns the HTTP handler, basic auth included.
 func (s *Server) Handler() http.Handler {
-	if s.opts.Password == "" {
-		return s.mux
+	protected := http.Handler(s.mux)
+	if s.opts.Password != "" {
+		protected = s.requireAuth(s.mux)
 	}
-	return s.requireAuth(s.mux)
+
+	// The installability assets carry no user data, and browsers fetch them without the
+	// credentials of the page URL, so they must not sit behind basic auth: a 401 here
+	// would silently make the phone client non-installable.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/manifest.webmanifest",
+			r.URL.Path == "/sw.js",
+			r.URL.Path == "/favicon.ico",
+			strings.HasPrefix(r.URL.Path, "/icons/"):
+			s.mux.ServeHTTP(w, r)
+		default:
+			protected.ServeHTTP(w, r)
+		}
+	})
 }
 
 // routes registers the panel's endpoints. Go 1.22 patterns ("GET /config") keep the
@@ -107,6 +139,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /files/play", s.handlePlay)
 	s.mux.HandleFunc("GET /files/organize", s.handleOrganizeGet)
 	s.mux.HandleFunc("POST /files/organize", s.handleOrganizePost)
+	s.mux.HandleFunc("POST /files/delete", s.handleDeleteFile)
+	s.mux.HandleFunc("GET /files/check", s.handleOrganizeCheck)
+	s.mux.HandleFunc("POST /files/targets", s.handleAddOrganizeTarget)
+	s.mux.HandleFunc("GET /files/targets", s.handleListOrganizeTargets)
+	// Per-file state: rating and "already played".
+	s.mux.HandleFunc("POST /files/rate", s.handleRate)
+	s.mux.HandleFunc("POST /files/watched", s.handleWatched)
+	// Batch organising.
+	s.mux.HandleFunc("POST /files/organize-batch", s.handleOrganizeBatch)
+	s.mux.HandleFunc("POST /files/organize-watched", s.handleOrganizeWatched)
+	s.mux.HandleFunc("POST /files/organize-root", s.handleSetOrganizeRoot)
+	// The phone-sized client and the assets that make it installable.
+	s.mux.HandleFunc("GET /m", s.handleMobile)
+	s.mux.HandleFunc("GET /manifest.webmanifest", s.handleManifest)
+	s.mux.HandleFunc("GET /sw.js", s.handleServiceWorker)
+	s.mux.HandleFunc("GET /icons/{name}", s.handleIcon)
+	s.mux.HandleFunc("GET /favicon.ico", s.handleFavicon)
 }
 
 // requireAuth wraps h with HTTP basic auth. Comparison is constant-time so a wrong
@@ -145,6 +194,7 @@ type configView struct {
 	Include        string
 	Exclude        string
 	Kinds          string
+	Targets        string
 	AllowedUserIDs string
 	AdminUserIDs   string
 }
@@ -209,6 +259,7 @@ func (s *Server) renderConfig(w http.ResponseWriter, r *http.Request, cfg *confi
 		Include:        strings.Join(cfg.Download.Include, "\n"),
 		Exclude:        strings.Join(cfg.Download.Exclude, "\n"),
 		Kinds:          strings.Join(cfg.Download.Kinds, "\n"),
+		Targets:        strings.Join(cfg.Organize.Targets, "\n"),
 		AllowedUserIDs: joinInts(cfg.Bot.AllowedUserIDs),
 		AdminUserIDs:   joinInts(cfg.Bot.AdminUserIDs),
 	}
@@ -221,28 +272,58 @@ type filesView struct {
 	Root             string
 	Listing          *Listing
 	Err              string
-	Moved            string // name of the file just organised, for the success toast
-	OrganizeRoot     string // where the organise action moves files to
-	OrganizeTemplate string // naming rule, mirrored by the browser for the live preview
+	Moved            string   // name of the file just organised, for the success toast
+	OrganizeRoot     string   // where the organise action moves files to
+	OrganizeTargets  []string // subdirectories under OrganizeRoot
+	OrganizeTemplate string   // naming rule, mirrored by the browser for the live preview
+}
+
+// organizeSubdirs collects the persisted subdirectories under the organise root and
+// the directories currently present on disk, without ever leaving the root.
+func organizeSubdirs(root string, configured []string) []string {
+	seen := map[string]bool{"": true}
+	var out []string
+	add := func(rel string) {
+		rel = strings.Trim(strings.TrimSpace(filepath.ToSlash(rel)), "/")
+		if rel == "" || rel == "." || seen[rel] {
+			return
+		}
+		if strings.Contains(rel, "..") || strings.Contains(rel, `\`) || strings.ContainsRune(rel, 0) || filepath.IsAbs(rel) {
+			return
+		}
+		seen[rel] = true
+		out = append(out, rel)
+	}
+	for _, s := range configured {
+		add(s)
+	}
+	entries, err := os.ReadDir(root)
+	if err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				add(e.Name())
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // handleFiles renders the download directory browser.
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	root := s.downloadRoot()
-	rel := r.URL.Query().Get("path")
 	organizeRoot, organizeTpl := s.organizeSettings()
+	var configuredTargets []string
+	if cfg, err := config.Load(s.opts.ConfigPath); err == nil {
+		configuredTargets = cfg.Organize.Targets
+	}
+	targets := organizeSubdirs(organizeRoot, configuredTargets)
 
-	listing, err := ListDir(root, rel)
-	if err != nil {
-		// The directory is created by the first download, so "not there yet" is a normal
-		// state, not an error page.
-		msg := fmt.Sprintf("无法读取目录：%v", err)
-		if errors.Is(err, os.ErrNotExist) {
-			msg = "下载目录还不存在（还没有下载任务）"
-		}
+	listing, errMsg := s.listing(r)
+	if listing == nil {
 		s.render(w, http.StatusOK, "files.html", filesView{
-			Title: "文件", Root: root, Err: msg,
-			OrganizeRoot: organizeRoot, OrganizeTemplate: organizeTpl,
+			Title: "文件", Root: root, Err: errMsg,
+			OrganizeRoot: organizeRoot, OrganizeTargets: targets, OrganizeTemplate: organizeTpl,
 		})
 		return
 	}
@@ -251,6 +332,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 		Title: "文件", Root: root, Listing: listing,
 		Moved:            r.URL.Query().Get("moved"),
 		OrganizeRoot:     organizeRoot,
+		OrganizeTargets:  targets,
 		OrganizeTemplate: organizeTpl,
 	})
 }
@@ -390,9 +472,19 @@ func mainClass(title string) string {
 		return "wide"
 	case "配置":
 		return "cfg"
+	case "手机":
+		return "app"
 	default:
 		return ""
 	}
+}
+
+// starText renders a rating as filled and hollow stars for a list row.
+func starText(n int) string {
+	if n < MinStars || n > MaxStars {
+		return ""
+	}
+	return strings.Repeat("★", n) + strings.Repeat("☆", MaxStars-n)
 }
 
 // starInputs renders the rating radios of the organise form.

@@ -33,6 +33,7 @@ type organizeRequest struct {
 	Stars     int
 	Tag       string
 	Name      string
+	TargetDir string // optional absolute destination directory; empty means organizeRoot
 }
 
 // organizeResult is where the file ended up.
@@ -104,6 +105,13 @@ func OrganizeFile(downloadRoot, organizeRoot, tpl string, req organizeRequest) (
 	}
 
 	dstDir := organizeRoot
+	if sub := strings.Trim(strings.TrimSpace(req.TargetDir), "/"); sub != "" {
+		var err error
+		dstDir, err = naming.SafeJoin(organizeRoot, sub)
+		if err != nil {
+			return zero, fmt.Errorf("目标子目录不合法: %w", err)
+		}
+	}
 	// 0700/0600 match what the download kernel writes (internal/fs.CreateExclusive), so
 	// the organised library keeps the same permissions as the downloads it came from.
 	if err := os.MkdirAll(dstDir, 0o700); err != nil {

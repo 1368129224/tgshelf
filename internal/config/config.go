@@ -26,6 +26,10 @@ type OrganizeConfig struct {
 	// resolves against the process working directory, like download_path (inside the
 	// container the working directory is /, so "./organized" is /organized).
 	Path string `toml:"path"`
+	// Targets are extra named destination directories shown as radio choices in the
+	// file workspace. Each entry is "Label=path" (or just "path", whose label is the
+	// path itself). Relative paths resolve against Path; absolute paths are used as-is.
+	Targets []string `toml:"targets"`
 	// Template is the Go text/template used for the new file name. Available fields:
 	// {{ .Stars }} (1-5), {{ .Tag }}, {{ .Name }}. The original extension is appended
 	// automatically. Empty means the built-in "<stars>星-<tag>-<name>".
@@ -132,6 +136,7 @@ func defaults() *Config {
 		},
 		Organize: OrganizeConfig{
 			Path:     "./organized",
+			Targets:  []string{},
 			Template: "{{ .Stars }}星-{{ .Tag }}-{{ .Name }}",
 		},
 		Download: DownloadConfig{
