@@ -49,6 +49,27 @@ type inflightKey struct {
 	tag    string
 }
 
+// LiveProgress is a point-in-time in-memory progress snapshot for a running download task.
+type LiveProgress struct {
+	TaskID     string    `json:"task_id"`
+	BytesDone  int64     `json:"bytes_done"`
+	BytesTotal int64     `json:"bytes_total"`
+	ItemsDone  int       `json:"items_done"`
+	ItemsTotal int       `json:"items_total"`
+	Current    string    `json:"current,omitempty"`
+	SpeedBPS   float64   `json:"speed_bps"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// AccountSnapshot describes the current Telegram MTProto login state for monitoring.
+type AccountSnapshot struct {
+	LoggedIn bool   `json:"logged_in"`
+	UserID   int64  `json:"user_id,omitempty"`
+	Username string `json:"username,omitempty"`
+	DC       int    `json:"dc,omitempty"`
+	Status   string `json:"status"`
+}
+
 // Bot is the assembly and scheduling layer of the Telegram bot.
 type Bot struct {
 	api    BotAPI
@@ -61,6 +82,11 @@ type Bot struct {
 
 	// depMu protects mutable runtime callbacks swapped on MTProto reconnects.
 	depMu sync.RWMutex
+
+	// liveProgMu/liveProg hold real-time progress for currently running tasks so external
+	// observers (e.g. the web admin dashboard) can inspect active downloads without touching disk.
+	liveProgMu sync.RWMutex
+	liveProg   map[string]LiveProgress
 
 	// inflightMu/inflight reserve (chatID, link, tag) across the SendMessage -> Submit gap
 	// so rapid double-taps cannot bypass duplicate-task checks.
@@ -158,14 +184,15 @@ func New(api BotAPI, cfg *config.Config, logger *zap.Logger, st *state.Store) (*
 		maxConc = 1
 	}
 	b := &Bot{
-		api:    api,
-		cfg:    cfg,
-		logger: logger,
-		store:  st,
-		links:  NewLinkStore(LinkStoreMaxSize),
-		tasks:  NewManager(st, maxConc, logger),
-		now:    time.Now,
-		login:  newLoginWizard(nil, logger),
+		api:      api,
+		cfg:      cfg,
+		logger:   logger,
+		store:    st,
+		links:    NewLinkStore(LinkStoreMaxSize),
+		tasks:    NewManager(st, maxConc, logger),
+		now:      time.Now,
+		login:    newLoginWizard(nil, logger),
+		liveProg: make(map[string]LiveProgress),
 	}
 	b.registerHandlers()
 	return b, nil
@@ -385,4 +412,106 @@ func (b *Bot) sendText(ctx context.Context, chatID int64, text string) (*models.
 // to the user).
 func (b *Bot) translate(err error) string {
 	return tg.Translate(err)
+}
+
+// updateLiveProgress records the latest progress for a running task and estimates speed.
+func (b *Bot) updateLiveProgress(taskID string, p tg.TaskProgress, started time.Time) {
+	now := b.now()
+	b.liveProgMu.Lock()
+	defer b.liveProgMu.Unlock()
+	if b.liveProg == nil {
+		b.liveProg = make(map[string]LiveProgress)
+	}
+	prev, had := b.liveProg[taskID]
+	var speed float64
+	if had {
+		dt := now.Sub(prev.UpdatedAt).Seconds()
+		if dt >= 0.2 && p.BytesDone >= prev.BytesDone {
+			inst := float64(p.BytesDone-prev.BytesDone) / dt
+			if prev.SpeedBPS > 0 {
+				speed = 0.35*inst + 0.65*prev.SpeedBPS
+			} else {
+				speed = inst
+			}
+		} else {
+			speed = prev.SpeedBPS
+		}
+	} else if dt := now.Sub(started).Seconds(); dt > 0 && p.BytesDone > 0 {
+		speed = float64(p.BytesDone) / dt
+	}
+	b.liveProg[taskID] = LiveProgress{
+		TaskID:     taskID,
+		BytesDone:  p.BytesDone,
+		BytesTotal: p.BytesTotal,
+		ItemsDone:  p.ItemsDone,
+		ItemsTotal: p.ItemsTotal,
+		Current:    p.Current,
+		SpeedBPS:   speed,
+		UpdatedAt:  now,
+	}
+}
+
+// clearLiveProgress removes a task's live progress once it finishes.
+func (b *Bot) clearLiveProgress(taskID string) {
+	b.liveProgMu.Lock()
+	delete(b.liveProg, taskID)
+	b.liveProgMu.Unlock()
+}
+
+// LiveProgressSnapshot returns a copy of live progress keyed by task ID.
+func (b *Bot) LiveProgressSnapshot() map[string]LiveProgress {
+	b.liveProgMu.RLock()
+	defer b.liveProgMu.RUnlock()
+	out := make(map[string]LiveProgress, len(b.liveProg))
+	for k, v := range b.liveProg {
+		out[k] = v
+	}
+	return out
+}
+
+// CancelTask cancels a queued or running task by ID (for administrative callers such as the web
+// dashboard) and updates its Telegram progress message when possible.
+func (b *Bot) CancelTask(ctx context.Context, taskID string) error {
+	task, ok := b.tasks.Get(taskID)
+	if !ok {
+		return fmt.Errorf("task %q not found", taskID)
+	}
+	prev := task.State
+	if _, err := b.tasks.Cancel(taskID); err != nil {
+		return err
+	}
+	b.clearLiveProgress(taskID)
+	if task.MessageID > 0 {
+		msgText := "⛔ Task cancelled (via admin panel)"
+		if prev == state.StatePending {
+			msgText = "⛔ Cancelled while queued (via admin panel)"
+		}
+		_ = b.editTerminalSync(ctx, task.ChatID, int(task.MessageID), msgText, emptyMarkup())
+	}
+	return nil
+}
+
+// AccountInfo queries the current MTProto account status with a bounded timeout.
+func (b *Bot) AccountInfo(ctx context.Context) AccountSnapshot {
+	accountFn := b.getAccount()
+	if accountFn == nil {
+		return AccountSnapshot{LoggedIn: false, Status: "未连接 MTProto"}
+	}
+	qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	id, username, dc, err := accountFn(qctx)
+	if err != nil {
+		return AccountSnapshot{LoggedIn: false, Status: b.translate(err)}
+	}
+	status := fmt.Sprintf("ID %d (DC %d)", id, dc)
+	if username != "" {
+		status = fmt.Sprintf("@%s (ID %d, DC %d)", username, id, dc)
+	}
+	return AccountSnapshot{
+		LoggedIn: true,
+		UserID:   id,
+		Username: username,
+		DC:       dc,
+		Status:   status,
+	}
 }

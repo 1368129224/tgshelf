@@ -392,3 +392,31 @@ func (s *Store) LookupEntity(peer string) (Entity, bool) {
 	}
 	return *e, true
 }
+
+// AllEntities returns a list of copies of every cached entity.
+func (s *Store) AllEntities() []Entity {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Entity, 0, len(s.entities))
+	for _, e := range s.entities {
+		out = append(out, *e)
+	}
+	return out
+}
+
+// ReadSnapshot reads tasks and entities directly from a state JSON file without
+// starting a background writer or modifying the file. Missing files return empty slices.
+func ReadSnapshot(path string) ([]Task, []Entity, error) {
+	b, err := os.ReadFile(path) // #nosec G304 -- path is the configured state.json location
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil, nil
+		}
+		return nil, nil, fmt.Errorf("state.ReadSnapshot: read %q: %w", path, err)
+	}
+	var d storeData
+	if err := json.Unmarshal(b, &d); err != nil {
+		return nil, nil, fmt.Errorf("state.ReadSnapshot: parse %q: %w", path, err)
+	}
+	return d.Tasks, d.Entities, nil
+}

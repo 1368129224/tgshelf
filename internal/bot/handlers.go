@@ -244,6 +244,7 @@ func (b *Bot) startDownload(ctx context.Context, chatID int64, link, tag string)
 		)
 
 		var runErr error
+		defer b.clearLiveProgress(taskID)
 		if fn == nil {
 			runErr = errors.New("download executor not wired")
 		} else {
@@ -252,7 +253,17 @@ func (b *Bot) startDownload(ctx context.Context, chatID int64, link, tag string)
 				lastProgress = p
 				hasProgress = true
 				progressMu.Unlock()
+				b.updateLiveProgress(taskID, p, started)
 				editor.UpdateProgress(wctx, chatID, msgID, p, p.BytesTotal, false)
+			})
+		}
+
+		// Record the failure reason in the persistent store before marking the terminal state so
+		// status dashboards can display why a task failed.
+		if runErr != nil {
+			_ = b.store.UpdateTask(taskID, func(stTask *state.Task) error {
+				stTask.Error = b.translate(runErr)
+				return nil
 			})
 		}
 

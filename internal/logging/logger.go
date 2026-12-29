@@ -21,6 +21,13 @@ type Options struct {
 // New creates a *zap.Logger wired up with redaction, rotation and console output.
 // The returned io.Closer closes the log file at process exit (may be nil).
 func New(opts Options) (*zap.Logger, io.Closer, error) {
+	logger, _, closer, err := NewWithLevel(opts)
+	return logger, closer, err
+}
+
+// NewWithLevel is like New, but also returns the dynamic AtomicLevel so callers can
+// hot-reload debug logging without rebuilding the logger.
+func NewWithLevel(opts Options) (*zap.Logger, zap.AtomicLevel, io.Closer, error) {
 	redacter := NewRedacter(opts.Secrets...)
 
 	// 1. console core (writes to stderr)
@@ -35,9 +42,9 @@ func New(opts Options) (*zap.Logger, io.Closer, error) {
 		consoleEncoder = zapcore.NewJSONEncoder(prodCfg)
 	}
 
-	level := zapcore.InfoLevel
+	level := zap.NewAtomicLevelAt(zapcore.InfoLevel)
 	if opts.Debug {
-		level = zapcore.DebugLevel
+		level.SetLevel(zapcore.DebugLevel)
 	}
 
 	consoleCore := zapcore.NewCore(consoleEncoder, zapcore.Lock(os.Stderr), level)
@@ -51,7 +58,7 @@ func New(opts Options) (*zap.Logger, io.Closer, error) {
 	if opts.LogFilePath != "" {
 		rotator, err := NewRotateWriter(opts.LogFilePath, opts.MaxBytes, opts.MaxBackups)
 		if err != nil {
-			return nil, nil, fmt.Errorf("init log rotation: %w", err)
+			return nil, level, nil, fmt.Errorf("init log rotation: %w", err)
 		}
 		closer = rotator
 
@@ -68,7 +75,7 @@ func New(opts Options) (*zap.Logger, io.Closer, error) {
 	redactingCore := WrapCore(tee, redacter)
 
 	logger := zap.New(redactingCore, zap.AddCaller())
-	return logger, closer, nil
+	return logger, level, closer, nil
 }
 
 // TaskFields builds the standard structured log fields associated with a download task.

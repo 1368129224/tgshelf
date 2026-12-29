@@ -9,6 +9,43 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// DiskInfo reports filesystem capacity for a directory.
+type DiskInfo struct {
+	Total uint64 `json:"total"`
+	Free  uint64 `json:"free"`
+	Avail uint64 `json:"avail"`
+	Used  uint64 `json:"used"`
+}
+
+// DiskUsage queries filesystem capacity statistics for dir via statfs.
+func DiskUsage(dir string) (DiskInfo, error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(dir, &st); err != nil {
+		return DiskInfo{}, fmt.Errorf("fs.DiskUsage: statfs %q: %w", dir, err)
+	}
+	rawBlockSize := st.Bsize
+	if st.Frsize > 0 {
+		rawBlockSize = st.Frsize
+	}
+	if rawBlockSize <= 0 {
+		return DiskInfo{}, fmt.Errorf("fs.DiskUsage: invalid block size %d for %q", rawBlockSize, dir)
+	}
+	blockSize := uint64(rawBlockSize)
+	total := st.Blocks * blockSize
+	free := st.Bfree * blockSize
+	avail := st.Bavail * blockSize
+	var used uint64
+	if total >= free {
+		used = total - free
+	}
+	return DiskInfo{
+		Total: total,
+		Free:  free,
+		Avail: avail,
+		Used:  used,
+	}, nil
+}
+
 // CheckSpace checks whether the filesystem holding dir has available space for 1.2
 // times the need bytes.
 //
