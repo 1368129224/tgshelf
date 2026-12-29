@@ -126,14 +126,15 @@ func TestDashboardAndAuth(t *testing.T) {
 		o.Password = "s3cr3t!"
 	})
 
-	// Unauthenticated HTML and API must both return 401.
+	// Unauthenticated HTML renders the empty login shell (200), while all data APIs return 401.
 	resp, err := http.Get(ts.URL + "/")
 	if err != nil {
 		t.Fatalf("GET /: %v", err)
 	}
+	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("GET / without auth = %d, want 401", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "tgshelf 后台管理") {
+		t.Fatalf("GET / = %d, want 200 login shell", resp.StatusCode)
 	}
 
 	resp, err = http.Get(ts.URL + "/api/overview")
@@ -145,20 +146,41 @@ func TestDashboardAndAuth(t *testing.T) {
 		t.Fatalf("GET /api/overview without auth = %d, want 401", resp.StatusCode)
 	}
 
-	// Authenticated request succeeds.
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/", nil)
+	// Session cookie login via /api/auth/login grants access to protected endpoints.
+	loginResp, err := http.Post(ts.URL+"/api/auth/login", "application/json",
+		strings.NewReader(`{"username":"admin","password":"s3cr3t!"}`))
+	if err != nil {
+		t.Fatalf("POST login: %v", err)
+	}
+	cookies := loginResp.Cookies()
+	_ = loginResp.Body.Close()
+	if loginResp.StatusCode != http.StatusOK || len(cookies) == 0 {
+		t.Fatalf("login failed: status=%d cookies=%d", loginResp.StatusCode, len(cookies))
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/overview", nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /api/overview with session cookie: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/overview with session cookie = %d, want 200", resp.StatusCode)
+	}
+
+	// Basic Auth still works for API clients & reverse proxies.
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/overview", nil)
 	req.SetBasicAuth("admin", "s3cr3t!")
 	resp, err = http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("GET / auth: %v", err)
+		t.Fatalf("GET /api/overview basic auth: %v", err)
 	}
-	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET / with auth = %d, want 200", resp.StatusCode)
-	}
-	if !strings.Contains(string(body), "tgshelf 后台管理") {
-		t.Errorf("dashboard HTML missing title")
+		t.Fatalf("GET /api/overview with basic auth = %d, want 200", resp.StatusCode)
 	}
 }
 
@@ -420,5 +442,281 @@ func TestLogsEndpointAndWebOnlyMode(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusConflict {
 		t.Errorf("web-only purge status = %d, want 409", resp.StatusCode)
+	}
+}
+
+func TestConfigEditEndpoint(t *testing.T) {
+	_, ts, root, _ := setupTestServer(t, nil)
+	cfgPath := filepath.Join(root, "tgshelf_config.toml")
+
+	initial := `# important header comment
+debug = false
+bot_token = "123456:INITIAL_SECRET_TOKEN"
+download_path = "./downloads"
+tags = ["video", "music"]
+
+[telegram]
+identity = "tdesktop"
+api_id = 111
+api_hash = "INITIAL_API_HASH"
+session = "data/session.json"
+
+[bot]
+max_concurrency = 3
+allowed_user_ids = [1001]
+admin_user_ids = [1001]
+
+[download]
+threads = 4
+file_concurrency = 2
+skip_same = true
+template = '{{ .DialogID }}_{{ .MessageID }}_{{ filenamify .FileName }}'
+`
+	mustWriteFile(t, cfgPath, initial)
+
+	// GET /api/config returns masked secrets and never plaintext bot_token or api_hash.
+	resp, err := http.Get(ts.URL + "/api/config")
+	if err != nil {
+		t.Fatalf("GET /api/config: %v", err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/config status = %d (%s)", resp.StatusCode, raw)
+	}
+	for _, secret := range []string{"INITIAL_SECRET_TOKEN", "INITIAL_API_HASH"} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("GET /api/config leaked plaintext %q", secret)
+		}
+	}
+
+	// PUT invalid config (threads=99) is rejected with 400 and leaves disk untouched.
+	badBody := `{"download_path":"./downloads","tags":["video"],"telegram":{"identity":"tdesktop","api_id":111,"session":"data/session.json"},"bot":{"max_concurrency":3},"download":{"threads":99,"file_concurrency":2}}`
+	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/config", strings.NewReader(badBody))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("PUT invalid config: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("PUT invalid config status = %d, want 400", resp.StatusCode)
+	}
+
+	// PUT valid config omitting bot_token/api_hash preserves existing secrets and comments.
+	goodBody := `{
+		"debug": true,
+		"download_path": "./downloads",
+		"tags": ["video", "doc", "clips"],
+		"proxy_url": "socks5://127.0.0.1:1080",
+		"telegram": {"identity": "tdesktop", "api_id": 111, "session": "data/session.json"},
+		"bot": {"max_concurrency": 5, "allowed_user_ids": [1001, 2002], "admin_user_ids": [1001]},
+		"download": {"threads": 8, "file_concurrency": 3, "skip_same": true, "kinds": ["video", "photo"], "min_size": 1024, "template": "{{ .DialogID }}_{{ .MessageID }}_{{ filenamify .FileName }}"}
+	}`
+	req, _ = http.NewRequest(http.MethodPut, ts.URL+"/api/config", strings.NewReader(goodBody))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("PUT valid config: %v", err)
+	}
+	putBody, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT valid config status = %d (%s)", resp.StatusCode, putBody)
+	}
+
+	savedBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read saved config: %v", err)
+	}
+	savedText := string(savedBytes)
+	if !strings.Contains(savedText, "# important header comment") {
+		t.Errorf("saved config lost comment:\n%s", savedText)
+	}
+	reloaded, err := config.LoadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("reload saved config: %v", err)
+	}
+	if reloaded.BotToken != "123456:INITIAL_SECRET_TOKEN" || reloaded.Telegram.APIHash != "INITIAL_API_HASH" {
+		t.Errorf("omitted secrets were not preserved: token=%q hash=%q", reloaded.BotToken, reloaded.Telegram.APIHash)
+	}
+	if !reloaded.Debug || reloaded.Bot.MaxConcurrency != 5 || reloaded.Download.Threads != 8 || len(reloaded.Tags) != 3 {
+		t.Errorf("saved fields mismatch: %+v", reloaded)
+	}
+}
+
+func TestAdminPasswordChangeAndPersistence(t *testing.T) {
+	_, ts, root, _ := setupTestServer(t, func(o *Options) {
+		o.Username = "admin"
+		o.Password = "oldpass123"
+	})
+
+	doReq := func(method, path, user, pass, body string) *http.Response {
+		t.Helper()
+		var rdr io.Reader
+		if body != "" {
+			rdr = strings.NewReader(body)
+		}
+		req, err := http.NewRequest(method, ts.URL+path, rdr)
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if user != "" || pass != "" {
+			req.SetBasicAuth(user, pass)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return resp
+	}
+
+	// Wrong current password is rejected.
+	resp := doReq(http.MethodPost, "/api/auth/password", "admin", "oldpass123",
+		`{"current_password":"wrong","new_username":"admin","new_password":"newpass456","confirm_password":"newpass456"}`)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("wrong current password status = %d, want 400", resp.StatusCode)
+	}
+
+	// Too short password is rejected.
+	resp = doReq(http.MethodPost, "/api/auth/password", "admin", "oldpass123",
+		`{"current_password":"oldpass123","new_username":"admin","new_password":"123","confirm_password":"123"}`)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("short password status = %d, want 400", resp.StatusCode)
+	}
+
+	// Obtain a valid session cookie before changing credentials.
+	loginResp, err := http.Post(ts.URL+"/api/auth/login", "application/json",
+		strings.NewReader(`{"username":"admin","password":"oldpass123"}`))
+	if err != nil {
+		t.Fatalf("POST login: %v", err)
+	}
+	oldCookies := loginResp.Cookies()
+	_ = loginResp.Body.Close()
+	if loginResp.StatusCode != http.StatusOK || len(oldCookies) == 0 {
+		t.Fatalf("initial login failed: status=%d", loginResp.StatusCode)
+	}
+
+	// Valid change updates both username and password immediately, rotates session secret, and writes web_auth.json.
+	resp = doReq(http.MethodPost, "/api/auth/password", "admin", "oldpass123",
+		`{"current_password":"oldpass123","new_username":"rootadmin","new_password":"newpass456","confirm_password":"newpass456"}`)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"relogin_required":true`) {
+		t.Fatalf("change password status = %d (%s)", resp.StatusCode, body)
+	}
+
+	// Existing session cookie issued before the change must be rejected immediately (forced logout).
+	oldCookieReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/overview", nil)
+	for _, c := range oldCookies {
+		oldCookieReq.AddCookie(c)
+	}
+	resp, err = http.DefaultClient.Do(oldCookieReq)
+	if err != nil {
+		t.Fatalf("GET with old cookie: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old session cookie after password change = %d, want 401", resp.StatusCode)
+	}
+
+	// Old password immediately returns 401; new credentials return 200.
+	resp = doReq(http.MethodGet, "/api/auth", "admin", "oldpass123", "")
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old password after change status = %d, want 401", resp.StatusCode)
+	}
+	resp = doReq(http.MethodGet, "/api/auth", "rootadmin", "newpass456", "")
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("new credentials status = %d, want 200", resp.StatusCode)
+	}
+
+	// Auth file must store a hash (never plaintext) and survive restart even with old env fallback.
+	authPath := filepath.Join(root, "web_auth.json")
+	authRaw, err := os.ReadFile(authPath)
+	if err != nil {
+		t.Fatalf("read web_auth.json: %v", err)
+	}
+	if strings.Contains(string(authRaw), "newpass456") {
+		t.Fatalf("web_auth.json leaked plaintext password")
+	}
+
+	srv2, err := New(Options{
+		ConfigPath:   filepath.Join(root, "tgshelf_config.toml"),
+		DownloadRoot: filepath.Join(root, "downloads"),
+		Username:     "admin",
+		Password:     "oldpass123", // old env fallback must be overridden by web_auth.json
+	})
+	if err != nil {
+		t.Fatalf("web.New restart: %v", err)
+	}
+	if srv2.auth.verify("admin", "oldpass123") {
+		t.Errorf("restarted server still accepted old fallback password")
+	}
+	if !srv2.auth.verify("rootadmin", "newpass456") {
+		t.Errorf("restarted server rejected persisted new password")
+	}
+}
+
+func TestSystemReloadAndRestartEndpoints(t *testing.T) {
+	reloaded := 0
+	restarted := make(chan struct{}, 1)
+	_, ts, _, st := setupTestServer(t, func(o *Options) {
+		o.ReloadFunc = func(context.Context) error {
+			reloaded++
+			return nil
+		}
+		o.RestartFunc = func() {
+			select {
+			case restarted <- struct{}{}:
+			default:
+			}
+		}
+	})
+
+	// Reload succeeds when idle.
+	resp, err := http.Post(ts.URL+"/api/system/reload", "", nil)
+	if err != nil {
+		t.Fatalf("POST reload: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || reloaded != 1 {
+		t.Fatalf("reload status=%d count=%d, want 200/1", resp.StatusCode, reloaded)
+	}
+
+	// With an active task, reload without force returns 409; force=1 proceeds.
+	_ = st.CreateTask(state.Task{ID: "active-1", Link: "https://t.me/a/1", Tag: "video"})
+	resp, _ = http.Post(ts.URL+"/api/system/reload", "", nil)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("reload with active task status=%d, want 409", resp.StatusCode)
+	}
+	resp, _ = http.Post(ts.URL+"/api/system/reload?force=1", "", nil)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || reloaded != 2 {
+		t.Fatalf("forced reload status=%d count=%d, want 200/2", resp.StatusCode, reloaded)
+	}
+
+	// Restart without force returns 409 when active tasks exist; force=1 triggers RestartFunc.
+	resp, _ = http.Post(ts.URL+"/api/system/restart", "", nil)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("restart with active task status=%d, want 409", resp.StatusCode)
+	}
+	resp, _ = http.Post(ts.URL+"/api/system/restart?force=1", "", nil)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("forced restart status=%d, want 200", resp.StatusCode)
+	}
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("RestartFunc was not called")
 	}
 }

@@ -195,6 +195,11 @@ takeout = false
 include = []
 # Extension blocklist
 exclude = []
+# File size limits in bytes (<=0 means no limit)
+min_size = 0
+max_size = 0
+# Allowed media kinds (video/audio/voice/photo/document/sticker/gif; empty = all)
+kinds = []
 # Filename template (set '{{ filenamify .FileName }}' to keep original filenames; see docs/configuration.md)
 template = '{{ .DialogID }}_{{ .MessageID }}_{{ filenamify .FileName }}'
 # Keep the .parts state file after success (failures always keep it)

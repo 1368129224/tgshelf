@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -43,24 +42,35 @@ type Options struct {
 	Addr         string
 	Username     string
 	Password     string
+	AuthPath     string // path to web_auth.json (defaults to <configDir>/web_auth.json)
 	ConfigPath   string
 	Config       *config.Config
-	Store        *state.Store   // nil in -web-only mode (falls back to reading StatePath)
-	StatePath    string         // path to data/state.json (used when Store is nil)
-	LogPath      string         // path to data/tgshelf.log
-	DownloadRoot string         // override for Config.DownloadPath
-	WebOnly      bool           // true when running without the Telegram bot
-	Controller   LiveController // nil in -web-only mode
+	Store        *state.Store                // nil in -web-only mode (falls back to reading StatePath)
+	StatePath    string                      // path to data/state.json (used when Store is nil)
+	LogPath      string                      // path to data/tgshelf.log
+	DownloadRoot string                      // explicit override for Config.DownloadPath
+	WebOnly      bool                        // true when running without the Telegram bot
+	Controller   LiveController              // nil in -web-only mode
+	ReloadFunc   func(context.Context) error // optional in-process config hot-reload hook
+	RestartFunc  func()                      // optional graceful process restart hook
 	StartedAt    time.Time
 	Logger       *zap.Logger
 }
 
 // Server serves the tgshelf admin dashboard and its JSON API.
 type Server struct {
-	opts      Options
-	startedAt time.Time
-	logger    *zap.Logger
-	mux       *http.ServeMux
+	opts             Options
+	downloadOverride string
+	startedAt        time.Time
+	logger           *zap.Logger
+	mux              *http.ServeMux
+	auth             *authManager
+
+	ctrlMu sync.RWMutex
+	ctrl   LiveController
+
+	cfgMu sync.RWMutex
+	cfg   *config.Config
 
 	statsMu    sync.Mutex
 	statsCache *dirStats
@@ -84,7 +94,8 @@ func New(opts Options) (*Server, error) {
 	if opts.StartedAt.IsZero() {
 		opts.StartedAt = time.Now()
 	}
-	if opts.DownloadRoot == "" && opts.Config != nil {
+	downloadOverride := strings.TrimSpace(opts.DownloadRoot)
+	if downloadOverride == "" && opts.Config != nil {
 		opts.DownloadRoot = opts.Config.DownloadPath
 	}
 	if opts.StatePath == "" && opts.ConfigPath != "" {
@@ -93,19 +104,32 @@ func New(opts Options) (*Server, error) {
 	if opts.LogPath == "" && opts.ConfigPath != "" {
 		opts.LogPath = filepath.Join(filepath.Dir(opts.ConfigPath), "data", "tgshelf.log")
 	}
+	if opts.AuthPath == "" && opts.ConfigPath != "" {
+		opts.AuthPath = filepath.Join(filepath.Dir(opts.ConfigPath), "web_auth.json")
+	}
 
 	rawIndex, err := assetsFS.ReadFile("assets/index.html")
 	if err != nil {
 		return nil, fmt.Errorf("web: read embedded index.html: %w", err)
 	}
 
+	var cfgCopy *config.Config
+	if opts.Config != nil {
+		cp := *opts.Config
+		cfgCopy = &cp
+	}
+
 	s := &Server{
-		opts:      opts,
-		startedAt: opts.StartedAt,
-		logger:    opts.Logger,
-		mux:       http.NewServeMux(),
-		statsTTL:  15 * time.Second,
-		indexHTML: rawIndex,
+		opts:             opts,
+		downloadOverride: downloadOverride,
+		startedAt:        opts.StartedAt,
+		logger:           opts.Logger,
+		mux:              http.NewServeMux(),
+		auth:             newAuthManager(opts.AuthPath, opts.Username, opts.Password),
+		ctrl:             opts.Controller,
+		cfg:              cfgCopy,
+		statsTTL:         15 * time.Second,
+		indexHTML:        rawIndex,
 	}
 	s.registerRoutes()
 	return s, nil
@@ -130,19 +154,39 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/files/raw", s.handleRawFile)
 	s.mux.HandleFunc("DELETE /api/files", s.handleDeleteFile)
 	s.mux.HandleFunc("GET /api/logs", s.handleLogs)
+	s.mux.HandleFunc("GET /api/config", s.handleGetConfig)
+	s.mux.HandleFunc("PUT /api/config", s.handleUpdateConfig)
+	s.mux.HandleFunc("GET /api/auth/me", s.handleAuthMe)
+	s.mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/auth", s.handleGetAuth)
+	s.mux.HandleFunc("POST /api/auth/password", s.handleChangePassword)
+	s.mux.HandleFunc("POST /api/system/reload", s.handleSystemReload)
+	s.mux.HandleFunc("POST /api/system/restart", s.handleSystemRestart)
 }
 
-// Handler returns the root http.Handler with security headers and optional Basic Auth.
+func isPublicRoute(r *http.Request) bool {
+	switch r.URL.Path {
+	case "/", "/favicon.ico", "/api/auth/me", "/api/auth/login", "/api/auth/logout":
+		return true
+	default:
+		return false
+	}
+}
+
+// Handler returns the root http.Handler with security headers and session / Basic Auth.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "same-origin")
 
-		if !s.authorized(r) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="tgshelf admin"`)
+		if !isPublicRoute(r) && !s.authorized(r) {
+			if r.Header.Get("X-Requested-With") != "fetch" {
+				w.Header().Set("WWW-Authenticate", `Basic realm="tgshelf admin"`)
+			}
 			if strings.HasPrefix(r.URL.Path, "/api/") {
-				writeError(w, http.StatusUnauthorized, "需要登录凭据")
+				writeError(w, http.StatusUnauthorized, "登录已失效或未认证，请重新登录")
 				return
 			}
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
@@ -154,16 +198,59 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) authorized(r *http.Request) bool {
-	if s.opts.Password == "" {
+	if !s.auth.enabled() {
 		return true
+	}
+	// Prefer a valid signed session cookie first (so browser login works even if an old Basic header is cached).
+	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
+		if s.auth.verifySessionToken(c.Value) {
+			return true
+		}
 	}
 	user, pass, ok := r.BasicAuth()
 	if !ok {
 		return false
 	}
-	uOK := subtle.ConstantTimeCompare([]byte(user), []byte(s.opts.Username)) == 1
-	pOK := subtle.ConstantTimeCompare([]byte(pass), []byte(s.opts.Password)) == 1
-	return uOK && pOK
+	return s.auth.verify(user, pass)
+}
+
+// SetController atomically replaces the live bot controller (used across hot-reloads).
+func (s *Server) SetController(ctrl LiveController) {
+	s.ctrlMu.Lock()
+	s.ctrl = ctrl
+	s.ctrlMu.Unlock()
+}
+
+func (s *Server) controller() LiveController {
+	s.ctrlMu.RLock()
+	ctrl := s.ctrl
+	s.ctrlMu.RUnlock()
+	return ctrl
+}
+
+// SetCurrentConfig updates the server's in-memory configuration snapshot and refreshes cached dir stats.
+func (s *Server) SetCurrentConfig(cfg *config.Config) {
+	s.setCurrentConfig(cfg)
+	s.invalidateDirStats()
+}
+
+func (s *Server) currentConfig() *config.Config {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	if s.cfg == nil {
+		return nil
+	}
+	cp := *s.cfg
+	return &cp
+}
+
+func (s *Server) setCurrentConfig(cfg *config.Config) {
+	s.cfgMu.Lock()
+	if cfg != nil {
+		cp := *cfg
+		s.cfg = &cp
+	}
+	s.cfgMu.Unlock()
 }
 
 // ListenAndServe binds opts.Addr and serves until ctx is cancelled, then shuts down gracefully.
@@ -183,7 +270,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	go func() {
 		s.logger.Info("admin dashboard listening",
 			zap.String("addr", ln.Addr().String()),
-			zap.Bool("auth_enabled", s.opts.Password != ""),
+			zap.Bool("auth_enabled", s.auth.enabled()),
 			zap.Bool("web_only", s.opts.WebOnly),
 		)
 		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
@@ -211,6 +298,12 @@ func (s *Server) handleIndex(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) downloadRoot() string {
+	if s.downloadOverride != "" {
+		return s.downloadOverride
+	}
+	if cfg := s.currentConfig(); cfg != nil && strings.TrimSpace(cfg.DownloadPath) != "" {
+		return strings.TrimSpace(cfg.DownloadPath)
+	}
 	return strings.TrimSpace(s.opts.DownloadRoot)
 }
 
@@ -225,10 +318,11 @@ func (s *Server) readTasksAndEntities() ([]state.Task, []state.Entity, error) {
 }
 
 func (s *Server) sessionExists() bool {
-	if s.opts.Config == nil || s.opts.ConfigPath == "" {
+	cfg := s.currentConfig()
+	if cfg == nil || s.opts.ConfigPath == "" {
 		return false
 	}
-	sess := strings.TrimSpace(s.opts.Config.Telegram.Session)
+	sess := strings.TrimSpace(cfg.Telegram.Session)
 	if sess == "" {
 		sess = "data/session.json"
 	}

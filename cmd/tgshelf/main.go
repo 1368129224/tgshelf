@@ -28,6 +28,7 @@ import (
 	"github.com/1368129224/tgshelf/internal/tg"
 	"github.com/1368129224/tgshelf/internal/web"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
 // run holds the main business logic and returns an error so main can map it to an exit code.
@@ -124,8 +125,10 @@ func run(args []string) error {
 	}
 
 	// Signal handling: SIGINT/SIGTERM cancel ctx and drive the graceful shutdown.
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	rootCtx, rootCancel := context.WithCancel(sigCtx)
+	defer rootCancel()
 
 	// Step 1: load the config; when the file is missing, generate a commented default
 	// config and tell the user to fill it in.
@@ -146,7 +149,7 @@ func run(args []string) error {
 	}
 
 	// Step 4: initialize zap logging (console + rotating file + automatic redaction of secrets).
-	logger, logCloser, err := initLogging(cfg, dataDir)
+	logger, logLevel, logCloser, err := initLogging(cfg, dataDir)
 	if err != nil {
 		return fmt.Errorf("initialize logging: %w", err)
 	}
@@ -165,7 +168,7 @@ func run(args []string) error {
 
 	// Step 5: single-instance lock, so two processes never share the same Telegram session.
 	lockPath := filepath.Join(dataDir, "session.lock")
-	lock, err := fs.AcquireLockWithContext(ctx, lockPath, fs.LockOptions{})
+	lock, err := fs.AcquireLockWithContext(rootCtx, lockPath, fs.LockOptions{})
 	if err != nil {
 		return fmt.Errorf("acquire single-instance lock: %w", err)
 	}
@@ -182,17 +185,39 @@ func run(args []string) error {
 	}
 	defer func() { _ = st.Close() }() // Close performs the final Flush internally
 
-	// Step 7: start the bot (and optionally the built-in admin dashboard).
-	var webOpts *web.Options
+	// Step 7: optionally start the built-in admin dashboard outside the bot supervisor loop
+	// so config hot-reloads keep the dashboard reachable without dropping browser connections.
+	reloadCh := make(chan chan error, 1)
+	var webSrv *web.Server
+	var webDone chan struct{}
 	if wf.enabled {
 		if wf.password == "" {
 			logger.Warn("admin dashboard started without HTTP Basic Auth password (-web-password / TGSHELF_WEB_PASSWORD)")
 		}
-		dlRoot := cfg.DownloadPath
-		if wf.download != "" {
-			dlRoot = wf.download
+		reloadFn := func(rctx context.Context) error {
+			reply := make(chan error, 1)
+			select {
+			case reloadCh <- reply:
+			case <-rctx.Done():
+				return rctx.Err()
+			case <-rootCtx.Done():
+				return errors.New("service is shutting down")
+			}
+			select {
+			case err := <-reply:
+				return err
+			case <-rctx.Done():
+				return rctx.Err()
+			case <-rootCtx.Done():
+				return errors.New("service is shutting down")
+			}
 		}
-		webOpts = &web.Options{
+		restartFn := func() {
+			logger.Info("service restart requested via admin dashboard")
+			rootCancel()
+		}
+
+		srv, werr := web.New(web.Options{
 			Addr:         wf.addr,
 			Username:     wf.user,
 			Password:     wf.password,
@@ -201,13 +226,31 @@ func run(args []string) error {
 			Store:        st,
 			StatePath:    filepath.Join(dataDir, "state.json"),
 			LogPath:      filepath.Join(dataDir, "tgshelf.log"),
-			DownloadRoot: dlRoot,
+			DownloadRoot: wf.download,
 			WebOnly:      false,
+			ReloadFunc:   reloadFn,
+			RestartFunc:  restartFn,
 			StartedAt:    time.Now(),
 			Logger:       logger,
+		})
+		if werr != nil {
+			return fmt.Errorf("init admin dashboard: %w", werr)
 		}
+		webSrv = srv
+		webDone = make(chan struct{})
+		go func() {
+			defer close(webDone)
+			if serr := srv.ListenAndServe(rootCtx); serr != nil {
+				logger.Error("admin dashboard stopped with error", zap.Error(serr))
+			}
+		}()
+		defer func() {
+			<-webDone
+		}()
 	}
-	if err := startBot(ctx, cfg, logger, st, *configPath, webOpts); err != nil {
+
+	// Step 8: run the bot supervisor loop (supports live config hot-reload).
+	if err := runBotSupervisor(rootCtx, cfg, logger, logLevel, st, *configPath, webSrv, reloadCh); err != nil {
 		return fmt.Errorf("start bot: %w", err)
 	}
 
@@ -252,8 +295,8 @@ func loadConfig(path string) (*config.Config, error) {
 }
 
 // initLogging initializes the logging stack: console output + rotating file (1MB x 3 files)
-// + automatic redaction of sensitive values.
-func initLogging(cfg *config.Config, dataDir string) (*zap.Logger, io.Closer, error) {
+// + automatic redaction of sensitive values + dynamic AtomicLevel for hot-reload.
+func initLogging(cfg *config.Config, dataDir string) (*zap.Logger, zap.AtomicLevel, io.Closer, error) {
 	opts := logging.Options{
 		Debug:       cfg.Debug,
 		LogFilePath: filepath.Join(dataDir, "tgshelf.log"),
@@ -263,7 +306,7 @@ func initLogging(cfg *config.Config, dataDir string) (*zap.Logger, io.Closer, er
 	if cfg != nil {
 		opts.Secrets = append(opts.Secrets, cfg.BotToken, cfg.Telegram.APIHash, cfg.ProxyURL)
 	}
-	return logging.New(opts)
+	return logging.NewWithLevel(opts)
 }
 
 // runHealthCheck is called by the container health check; it verifies the config, the
@@ -321,6 +364,89 @@ func maskToken(token string) string {
 	return "***"
 }
 
+// runBotSupervisor runs startBot across hot-reload generations until rootCtx is cancelled.
+func runBotSupervisor(
+	rootCtx context.Context,
+	initialCfg *config.Config,
+	logger *zap.Logger,
+	logLevel zap.AtomicLevel,
+	st *state.Store,
+	configPath string,
+	webSrv *web.Server,
+	reloadCh <-chan chan error,
+) error {
+	curCfg := initialCfg
+	for gen := 1; ; gen++ {
+		if rootCtx.Err() != nil {
+			return nil
+		}
+		nextCfg, err := func() (*config.Config, error) {
+			genCtx, genCancel := context.WithCancel(rootCtx)
+			defer genCancel()
+			botDone := make(chan error, 1)
+
+			go func(c *config.Config, firstBoot bool) {
+				var onReady func(*bot.Bot)
+				if webSrv != nil {
+					onReady = func(b *bot.Bot) { webSrv.SetController(b) }
+				}
+				runErr := startBot(genCtx, c, logger, st, configPath, firstBoot, onReady)
+				if webSrv != nil {
+					webSrv.SetController(nil)
+				}
+				botDone <- runErr
+			}(curCfg, gen == 1)
+
+			for {
+				select {
+				case <-rootCtx.Done():
+					genCancel()
+					<-botDone
+					return nil, nil
+
+				case runErr := <-botDone:
+					if rootCtx.Err() != nil {
+						return nil, nil
+					}
+					return nil, runErr
+
+				case reply := <-reloadCh:
+					loaded, lerr := config.Load(configPath)
+					if lerr != nil {
+						reply <- fmt.Errorf("load config: %w", lerr)
+						continue
+					}
+					if verr := loaded.Validate(); verr != nil {
+						reply <- verr
+						continue
+					}
+					logger.Info("hot-reloading bot with updated configuration",
+						zap.Int("next_generation", gen+1),
+						zap.String("download_path", loaded.DownloadPath),
+						zap.Bool("debug", loaded.Debug),
+					)
+					if loaded.Debug {
+						logLevel.SetLevel(zapcore.DebugLevel)
+					} else {
+						logLevel.SetLevel(zapcore.InfoLevel)
+					}
+					if webSrv != nil {
+						webSrv.SetCurrentConfig(loaded)
+					}
+					genCancel()
+					<-botDone
+					reply <- nil
+					return loaded, nil
+				}
+			}
+		}()
+		if err != nil || nextCfg == nil {
+			return err
+		}
+		curCfg = nextCfg
+	}
+}
+
 // startBot starts the Telegram bot: it builds the bot client and the MTProto client, injects
 // the download executor plus sync/account lookups, then enters polling. This function only does
 // the wiring, the business logic lives in internal/bot.
@@ -329,7 +455,7 @@ func maskToken(token string) string {
 // the Run callback, and downloads and dialog sync must both be started in that scope; the two
 // therefore run in parallel under the same ctx and exit together when ctx is cancelled
 // (SIGINT/SIGTERM).
-func startBot(ctx context.Context, cfg *config.Config, logger *zap.Logger, st *state.Store, configPath string, webOpts *web.Options) error {
+func startBot(ctx context.Context, cfg *config.Config, logger *zap.Logger, st *state.Store, configPath string, sendStartup bool, onReady func(*bot.Bot)) error {
 	// The Bot API HTTP client must use the proxy on its own: go-telegram/bot does not reuse
 	// the MTProto dialer. On hosts that can only reach the internet through a proxy, skipping
 	// this step makes getMe time out and the bot never starts.
@@ -350,25 +476,8 @@ func startBot(ctx context.Context, cfg *config.Config, logger *zap.Logger, st *s
 	if err != nil {
 		return fmt.Errorf("assemble bot: %w", err)
 	}
-
-	// Optional built-in admin dashboard running alongside the bot in the same process.
-	var webDone chan struct{}
-	if webOpts != nil {
-		webOpts.Controller = b
-		srv, werr := web.New(*webOpts)
-		if werr != nil {
-			return fmt.Errorf("init admin dashboard: %w", werr)
-		}
-		webDone = make(chan struct{})
-		go func() {
-			defer close(webDone)
-			if serr := srv.ListenAndServe(ctx); serr != nil {
-				logger.Error("admin dashboard stopped with error", zap.Error(serr))
-			}
-		}()
-		defer func() {
-			<-webDone
-		}()
+	if onReady != nil {
+		onReady(b)
 	}
 
 	// MTProto session: on a first deployment a missing session file is a **normal state**,
@@ -497,7 +606,7 @@ func startBot(ctx context.Context, cfg *config.Config, logger *zap.Logger, st *s
 
 			err := client.Run(ctx, func(cctx context.Context) error {
 				// Connection is ready: only now can the startup notification carry real account info.
-				if attempt == 1 {
+				if attempt == 1 && sendStartup {
 					b.Startup(cctx)
 				}
 

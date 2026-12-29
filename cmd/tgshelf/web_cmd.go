@@ -86,12 +86,25 @@ func runWebOnly(ctx context.Context, configPath string, wf *webFlags) error {
 		logger.Warn("admin dashboard started without HTTP Basic Auth password (-web-password / TGSHELF_WEB_PASSWORD)")
 	}
 
-	dlRoot := cfg.DownloadPath
-	if wf.download != "" {
-		dlRoot = wf.download
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+
+	var srv *web.Server
+	reloadFn := func(_ context.Context) error {
+		nextCfg, lerr := config.Load(configPath)
+		if lerr != nil {
+			return lerr
+		}
+		if verr := nextCfg.Validate(); verr != nil {
+			return verr
+		}
+		if srv != nil {
+			srv.SetCurrentConfig(nextCfg)
+		}
+		return nil
 	}
 
-	srv, err := web.New(web.Options{
+	srv, err = web.New(web.Options{
 		Addr:         wf.addr,
 		Username:     wf.user,
 		Password:     wf.password,
@@ -99,13 +112,15 @@ func runWebOnly(ctx context.Context, configPath string, wf *webFlags) error {
 		Config:       cfg,
 		StatePath:    filepath.Join(dataDir, "state.json"),
 		LogPath:      filepath.Join(dataDir, "tgshelf.log"),
-		DownloadRoot: dlRoot,
+		DownloadRoot: wf.download,
 		WebOnly:      true,
+		ReloadFunc:   reloadFn,
+		RestartFunc:  runCancel,
 		StartedAt:    time.Now(),
 		Logger:       logger,
 	})
 	if err != nil {
 		return err
 	}
-	return srv.ListenAndServe(ctx)
+	return srv.ListenAndServe(runCtx)
 }

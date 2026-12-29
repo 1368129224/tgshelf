@@ -90,6 +90,8 @@ type overviewResponse struct {
 	GoVersion  string              `json:"go_version"`
 	Goroutines int                 `json:"goroutines"`
 	Auth       bool                `json:"auth_enabled"`
+	CanReload  bool                `json:"can_reload"`
+	CanRestart bool                `json:"can_restart"`
 	SessionOK  bool                `json:"session_exists"`
 	Entities   int                 `json:"entities_count"`
 	Account    bot.AccountSnapshot `json:"account"`
@@ -111,9 +113,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 
 	var live map[string]bot.LiveProgress
 	account := bot.AccountSnapshot{LoggedIn: false, Status: "独立面板模式（未挂载 Bot）"}
-	if s.opts.Controller != nil {
-		live = s.opts.Controller.LiveProgressSnapshot()
-		account = s.opts.Controller.AccountInfo(r.Context())
+	if ctrl := s.controller(); ctrl != nil {
+		live = ctrl.LiveProgressSnapshot()
+		account = ctrl.AccountInfo(r.Context())
 	} else if s.sessionExists() {
 		account.Status = "已发现 session 文件（独立面板模式）"
 	}
@@ -140,7 +142,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		StartedAt:  s.startedAt,
 		GoVersion:  runtime.Version(),
 		Goroutines: runtime.NumGoroutine(),
-		Auth:       s.opts.Password != "",
+		Auth:       s.auth.enabled(),
+		CanReload:  s.opts.ReloadFunc != nil,
+		CanRestart: s.opts.RestartFunc != nil,
 		SessionOK:  s.sessionExists(),
 		Entities:   len(entities),
 		Account:    account,
@@ -178,7 +182,7 @@ func (s *Server) buildConfigSummary() configSummary {
 		DownloadPath: s.downloadRoot(),
 		Proxy:        "未配置",
 	}
-	cfg := s.opts.Config
+	cfg := s.currentConfig()
 	if cfg == nil {
 		return cs
 	}

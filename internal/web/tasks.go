@@ -34,16 +34,17 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctrl := s.controller()
 	var live map[string]bot.LiveProgress
-	if s.opts.Controller != nil {
-		live = s.opts.Controller.LiveProgressSnapshot()
+	if ctrl != nil {
+		live = ctrl.LiveProgressSnapshot()
 	}
 
 	stateFilter := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("state")))
 	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 
 	allViews := buildTaskViews(tasks, live)
-	canControl := s.opts.Controller != nil
+	canControl := ctrl != nil
 	filtered := make([]taskView, 0, len(allViews))
 	for _, tv := range allViews {
 		if canControl && (tv.State == state.StateRunning || tv.State == state.StatePending) {
@@ -77,7 +78,8 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Controller == nil {
+	ctrl := s.controller()
+	if ctrl == nil {
 		writeError(w, http.StatusConflict, "当前为独立面板模式（-web-only），无法取消运行中的 Bot 任务")
 		return
 	}
@@ -86,7 +88,7 @@ func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "缺少任务 ID")
 		return
 	}
-	if err := s.opts.Controller.CancelTask(r.Context(), id); err != nil {
+	if err := ctrl.CancelTask(r.Context(), id); err != nil {
 		if errors.Is(err, bot.ErrTaskTerminal) {
 			writeError(w, http.StatusConflict, "任务已结束，无法取消")
 			return

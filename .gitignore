@@ -23,10 +23,12 @@ download/
 *.log.*
 
 # Local configs & credentials (NEVER commit)
-tgshelf_config.toml
-docker-compose.yml
-.env
-.docker/
+/config/
+/web_auth.json
+/tgshelf_config.toml
+/docker-compose.yml
+/.env
+/.docker/
 
 # Local scratch space (backups, ad-hoc test output)
 backup/

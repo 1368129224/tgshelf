@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] — 2026-12-29
+
+### Added
+
+- **Built-in Admin Dashboard (`-web` / `-web-only`)** — dependency-free web console built on the Go standard library (`net/http`, `embed`, `crypto/pbkdf2`, `crypto/hmac`) with dark/light themes, auto-refresh, and mobile responsive sidebar:
+  - **Overview & statistics** — runtime status, active/historical task counters, real-time disk usage (`statfs`), per-tag directory storage breakdown (click to jump), media kind distribution, and separate `.parts` staging tracking.
+  - **Download task monitor** — live byte/item progress bars, smoothed transfer speed, current filename, persisted failure reasons, status & keyword filtering, one-click task cancellation, and terminal task history purge.
+  - **Download file browser** — `SafeJoin`-guarded directory navigation with breadcrumbs, sorting/filtering, inline modal media preview (video/audio/image with HTTP `Range` seeking), attachment download, and confirmed regular-file deletion.
+  - **Comment-preserving config editor** — full-form editing for all TOML sections (`bot_token`/`api_hash` masked and preserved when omitted), `Config.Validate()` enforcement before writing, and atomic in-place TOML updates (`SaveKeepingComments`) that keep comments, formatting, and unknown sections intact.
+  - **Session login & admin password management** — dedicated login screen with signed `HttpOnly` session cookies (compatible with HTTP Basic Auth and reverse proxies), logout button, PBKDF2-HMAC-SHA256 salted credential storage (`web_auth.json`, `0600`), and forced global session invalidation requiring re-login after changing username or password.
+  - **Hot-reload & service restart** — in-process bot supervisor hot-reloading (`POST /api/system/reload` and **Save & Hot-Reload**) that applies updated config, MTProto/proxy settings, download paths, and dynamic log level without dropping the web console, plus a graceful **Restart Service** action (`POST /api/system/restart`) with active-task safety guard.
+  - **System info & log viewer** — redacted runtime/config summary and tailing log viewer (`data/tgshelf.log`) with level and keyword filtering.
+
 ## [2.1.0] — 2026-11-24
 
 ### Added
@@ -76,5 +89,6 @@ Telegram media into per-tag folders.
 - Optional allowlist (`allowed_user_ids`) and a separate admin list
   (`admin_user_ids`) for account-level management commands.
 
+[2.2.0]: https://github.com/1368129224/tgshelf/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/1368129224/tgshelf/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/1368129224/tgshelf/releases/tag/v2.0.0
