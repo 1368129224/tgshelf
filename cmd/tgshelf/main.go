@@ -245,6 +245,7 @@ func run(args []string) error {
 			}
 		}()
 		defer func() {
+			rootCancel()
 			<-webDone
 		}()
 	}
@@ -376,11 +377,13 @@ func runBotSupervisor(
 	reloadCh <-chan chan error,
 ) error {
 	curCfg := initialCfg
+	backoff := 2 * time.Second
 	for gen := 1; ; gen++ {
 		if rootCtx.Err() != nil {
 			return nil
 		}
-		nextCfg, err := func() (*config.Config, error) {
+		startedAt := time.Now()
+		nextCfg, runErr := func() (*config.Config, error) {
 			genCtx, genCancel := context.WithCancel(rootCtx)
 			defer genCancel()
 			botDone := make(chan error, 1)
@@ -390,11 +393,11 @@ func runBotSupervisor(
 				if webSrv != nil {
 					onReady = func(b *bot.Bot) { webSrv.SetController(b) }
 				}
-				runErr := startBot(genCtx, c, logger, st, configPath, firstBoot, onReady)
+				err := startBot(genCtx, c, logger, st, configPath, firstBoot, onReady)
 				if webSrv != nil {
 					webSrv.SetController(nil)
 				}
-				botDone <- runErr
+				botDone <- err
 			}(curCfg, gen == 1)
 
 			for {
@@ -406,11 +409,11 @@ func runBotSupervisor(
 					}
 					return nil, nil
 
-				case runErr := <-botDone:
+				case err := <-botDone:
 					if rootCtx.Err() != nil {
 						return nil, nil
 					}
-					return nil, runErr
+					return nil, err
 
 				case reply := <-reloadCh:
 					loaded, lerr := config.Load(configPath)
@@ -444,10 +447,60 @@ func runBotSupervisor(
 				}
 			}
 		}()
-		if err != nil || nextCfg == nil {
-			return err
+
+		if rootCtx.Err() != nil {
+			return nil
 		}
-		curCfg = nextCfg
+		if nextCfg != nil {
+			curCfg = nextCfg
+			backoff = 2 * time.Second
+			continue
+		}
+		if runErr == nil {
+			return nil
+		}
+		// Without the web admin dashboard running, propagate startup errors immediately as before.
+		if webSrv == nil {
+			return runErr
+		}
+
+		// With the web dashboard enabled, keep the dashboard reachable and retry the bot with
+		// backoff so transient proxy/network errors recover automatically (or via hot-reload).
+		if time.Since(startedAt) > time.Minute {
+			backoff = 2 * time.Second
+		}
+		logger.Error("bot stopped unexpectedly; will retry automatically",
+			zap.Error(runErr),
+			zap.Duration("retry_in", backoff),
+		)
+		timer := time.NewTimer(backoff)
+		select {
+		case <-rootCtx.Done():
+			timer.Stop()
+			return nil
+		case reply := <-reloadCh:
+			timer.Stop()
+			loaded, lerr := config.Load(configPath)
+			if lerr != nil {
+				reply <- fmt.Errorf("load config: %w", lerr)
+				continue
+			}
+			if verr := loaded.Validate(); verr != nil {
+				reply <- verr
+				continue
+			}
+			if loaded.Debug {
+				logLevel.SetLevel(zapcore.DebugLevel)
+			} else {
+				logLevel.SetLevel(zapcore.InfoLevel)
+			}
+			webSrv.SetCurrentConfig(loaded)
+			curCfg = loaded
+			backoff = 2 * time.Second
+			reply <- nil
+		case <-timer.C:
+			backoff = min(backoff*2, 30*time.Second)
+		}
 	}
 }
 
