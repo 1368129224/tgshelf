@@ -357,9 +357,10 @@ func bracketDelta(s string) int {
 			continue
 		}
 		if inDouble {
-			if c == '\\' {
+			switch c {
+			case '\\':
 				escaped = true
-			} else if c == '"' {
+			case '"':
 				inDouble = false
 			}
 			continue
@@ -395,9 +396,10 @@ func extractInlineComment(val string) string {
 			continue
 		}
 		if inDouble {
-			if c == '\\' {
+			switch c {
+			case '\\':
 				escaped = true
-			} else if c == '"' {
+			case '"':
 				inDouble = false
 			}
 			continue

@@ -401,7 +401,7 @@ func runBotSupervisor(
 				select {
 				case <-rootCtx.Done():
 					genCancel()
-					<-botDone
+					_ = <-botDone
 					return nil, nil
 
 				case runErr := <-botDone:
@@ -434,7 +434,7 @@ func runBotSupervisor(
 						webSrv.SetCurrentConfig(loaded)
 					}
 					genCancel()
-					<-botDone
+					_ = <-botDone
 					reply <- nil
 					return loaded, nil
 				}

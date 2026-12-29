@@ -114,7 +114,7 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 
 	reloaded := false
 	activeTasks := 0
-	msg := "配置已保存（保留原有注释）"
+	var msg string
 	if req.AutoReload && s.opts.ReloadFunc != nil {
 		if active := s.activeTaskCount(); active > 0 && !req.Force {
 			activeTasks = active

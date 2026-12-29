@@ -320,7 +320,7 @@ func (a *authManager) changePassword(currentPass, newUser, newPass string) (auth
 	}
 
 	if a.path != "" {
-		b, err := json.MarshalIndent(sa, "", "  ")
+		b, err := json.MarshalIndent(sa, "", "  ") // #nosec G117 -- persists salted PBKDF2 hash and HMAC signing key to local 0600 web_auth.json
 		if err != nil {
 			return authStatus{}, fmt.Errorf("序列化凭据失败: %w", err)
 		}
@@ -349,7 +349,7 @@ func isSecureRequest(r *http.Request) bool {
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, exp time.Time) {
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure tracks TLS/X-Forwarded-Proto so both HTTPS and LAN HTTP dashboards work
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",
@@ -362,7 +362,7 @@ func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, exp 
 }
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- matches setSessionCookie so logout works on both HTTPS and LAN HTTP
 		Name:     sessionCookieName,
 		Value:    "",
 		Path:     "/",
