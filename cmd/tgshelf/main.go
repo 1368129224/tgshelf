@@ -401,7 +401,9 @@ func runBotSupervisor(
 				select {
 				case <-rootCtx.Done():
 					genCancel()
-					_ = <-botDone
+					if stopErr := <-botDone; stopErr != nil {
+						logger.Debug("bot stopped on shutdown", zap.Error(stopErr))
+					}
 					return nil, nil
 
 				case runErr := <-botDone:
@@ -434,7 +436,9 @@ func runBotSupervisor(
 						webSrv.SetCurrentConfig(loaded)
 					}
 					genCancel()
-					_ = <-botDone
+					if stopErr := <-botDone; stopErr != nil {
+						logger.Debug("previous bot generation stopped during reload", zap.Error(stopErr))
+					}
 					reply <- nil
 					return loaded, nil
 				}
