@@ -26,6 +26,7 @@ import (
 	"github.com/1368129224/tgshelf/internal/logging"
 	"github.com/1368129224/tgshelf/internal/state"
 	"github.com/1368129224/tgshelf/internal/tg"
+	"github.com/1368129224/tgshelf/internal/web"
 	"go.uber.org/zap"
 )
 
@@ -37,11 +38,12 @@ func run(args []string) error {
 	fset := flag.NewFlagSet("tgshelf", flag.ContinueOnError)
 	fset.Usage = func() {
 		_, _ = fmt.Fprintf(fset.Output(), "tgshelf (Telegram Shelf) - a self-hosted Telegram media archiver bot.\n"+
-			"Downloads the media behind t.me links to local storage by tag, with a built-in MTProto client, no Python or external download tool needed.\n\nUsage:\n  tgshelf [options]\n  tgshelf -login [-config X]\n  tgshelf -resolve <t.me link> [-resolve <link2> ...] [-config X]\n  tgshelf -download <t.me link> [-download <link2> ...] [-to dir] [-tag name] [-threads N] [-file-concurrency N] [-keep-parts] [-chunk-bytes bytes] [-config X]\n  tgshelf -sessions [-config X]\n  tgshelf -health [-config X]\n\nOptions:\n")
+			"Downloads the media behind t.me links to local storage by tag, with a built-in MTProto client, no Python or external download tool needed.\n\nUsage:\n  tgshelf [options]\n  tgshelf -web [-web-addr 127.0.0.1:8099] [-web-password X] [-config X]\n  tgshelf -web-only [-web-addr 127.0.0.1:8099] [-web-password X] [-config X]\n  tgshelf -login [-config X]\n  tgshelf -resolve <t.me link> [-resolve <link2> ...] [-config X]\n  tgshelf -download <t.me link> [-download <link2> ...] [-to dir] [-tag name] [-threads N] [-file-concurrency N] [-keep-parts] [-chunk-bytes bytes] [-config X]\n  tgshelf -sessions [-config X]\n  tgshelf -health [-config X]\n\nOptions:\n")
 		fset.PrintDefaults()
 	}
 
 	configPath := fset.String("config", "tgshelf_config.toml", "path to the config file")
+	wf := registerWebFlags(fset)
 	healthMode := fset.Bool("health", false, "health check for Docker HEALTHCHECK (exit 0 means healthy)")
 	fset.BoolVar(healthMode, "healthcheck", false, "alias for -health")
 	loginMode := fset.Bool("login", false, "log in to a Telegram account interactively (phone number, login code, 2FA) and write the session file on success")
@@ -66,6 +68,7 @@ func run(args []string) error {
 		return fmt.Errorf("parse command line arguments: %w", err)
 	}
 	*configPath = resolveConfigPath(fset, *configPath)
+	resolveWebFlags(fset, wf)
 
 	if *healthMode {
 		return runHealthCheck(*configPath)
@@ -74,6 +77,14 @@ func run(args []string) error {
 	// Subcommand-style switches: -login / -resolve skip the bot_token validation
 	// (they do not need it) and run their own lightweight flows; they are mutually
 	// exclusive, and passing several at once is treated as an argument error.
+	if wf.only && (*loginMode || len(resolveMode.urls) > 0 || len(downloadMode.urls) > 0 || *sessionsMode) {
+		return errors.New("-web-only cannot be combined with -login/-resolve/-download/-sessions")
+	}
+	if wf.only {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runWebOnly(ctx, *configPath, wf)
+	}
 	if *loginMode && (len(resolveMode.urls) > 0 || len(downloadMode.urls) > 0 || *sessionsMode) {
 		return errors.New("-login cannot be combined with -resolve/-download/-sessions")
 	}
@@ -171,8 +182,32 @@ func run(args []string) error {
 	}
 	defer func() { _ = st.Close() }() // Close performs the final Flush internally
 
-	// Step 7: start the bot.
-	if err := startBot(ctx, cfg, logger, st, *configPath); err != nil {
+	// Step 7: start the bot (and optionally the built-in admin dashboard).
+	var webOpts *web.Options
+	if wf.enabled {
+		if wf.password == "" {
+			logger.Warn("admin dashboard started without HTTP Basic Auth password (-web-password / TGSHELF_WEB_PASSWORD)")
+		}
+		dlRoot := cfg.DownloadPath
+		if wf.download != "" {
+			dlRoot = wf.download
+		}
+		webOpts = &web.Options{
+			Addr:         wf.addr,
+			Username:     wf.user,
+			Password:     wf.password,
+			ConfigPath:   *configPath,
+			Config:       cfg,
+			Store:        st,
+			StatePath:    filepath.Join(dataDir, "state.json"),
+			LogPath:      filepath.Join(dataDir, "tgshelf.log"),
+			DownloadRoot: dlRoot,
+			WebOnly:      false,
+			StartedAt:    time.Now(),
+			Logger:       logger,
+		}
+	}
+	if err := startBot(ctx, cfg, logger, st, *configPath, webOpts); err != nil {
 		return fmt.Errorf("start bot: %w", err)
 	}
 
@@ -294,7 +329,7 @@ func maskToken(token string) string {
 // the Run callback, and downloads and dialog sync must both be started in that scope; the two
 // therefore run in parallel under the same ctx and exit together when ctx is cancelled
 // (SIGINT/SIGTERM).
-func startBot(ctx context.Context, cfg *config.Config, logger *zap.Logger, st *state.Store, configPath string) error {
+func startBot(ctx context.Context, cfg *config.Config, logger *zap.Logger, st *state.Store, configPath string, webOpts *web.Options) error {
 	// The Bot API HTTP client must use the proxy on its own: go-telegram/bot does not reuse
 	// the MTProto dialer. On hosts that can only reach the internet through a proxy, skipping
 	// this step makes getMe time out and the bot never starts.
@@ -314,6 +349,26 @@ func startBot(ctx context.Context, cfg *config.Config, logger *zap.Logger, st *s
 	b, err := bot.NewPolling(raw, cfg, logger, st)
 	if err != nil {
 		return fmt.Errorf("assemble bot: %w", err)
+	}
+
+	// Optional built-in admin dashboard running alongside the bot in the same process.
+	var webDone chan struct{}
+	if webOpts != nil {
+		webOpts.Controller = b
+		srv, werr := web.New(*webOpts)
+		if werr != nil {
+			return fmt.Errorf("init admin dashboard: %w", werr)
+		}
+		webDone = make(chan struct{})
+		go func() {
+			defer close(webDone)
+			if serr := srv.ListenAndServe(ctx); serr != nil {
+				logger.Error("admin dashboard stopped with error", zap.Error(serr))
+			}
+		}()
+		defer func() {
+			<-webDone
+		}()
 	}
 
 	// MTProto session: on a first deployment a missing session file is a **normal state**,
