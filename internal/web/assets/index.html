@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
 <title>tgshelf 后台管理</title>
 <style>
   :root {
@@ -768,12 +769,71 @@
   .login-form input:focus { outline: none; border-color: var(--accent); }
   .login-form label { display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 5px; }
   .login-form button[type="submit"] { width: 100%; height: 40px; justify-content: center; font-weight: 600; }
+  /* Bottom nav (mobile only) */
+  .bottom-nav {
+    display: none;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 35;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.08);
+  }
+  body.locked .bottom-nav { display: none !important; }
+  .bnav-btn {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 2px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 500;
+    min-height: 46px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bnav-btn .bnav-ico { font-size: 18px; line-height: 1.1; }
+  .bnav-btn.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+    font-weight: 600;
+  }
+  .bnav-badge {
+    position: absolute;
+    top: 3px;
+    right: calc(50% - 22px);
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--red);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .bnav-badge.hidden { display: none; }
+
   @media (max-width: 1100px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .two-col { grid-template-columns: 1fr; }
   }
   @media (max-width: 820px) {
-    .menu-toggle { display: inline-flex; }
+    body { -webkit-tap-highlight-color: transparent; }
+    .menu-toggle { display: inline-flex; padding: 6px 9px; }
     .sidebar {
       position: fixed;
       left: -250px;
@@ -781,9 +841,150 @@
     }
     .sidebar.open { left: 0; }
     .sidebar-mask.open { display: block; }
-    .content { padding: 14px 14px 32px; }
-    .topbar { padding: 10px 14px; }
-    .kpi-grid { grid-template-columns: 1fr; }
+    .bottom-nav { display: grid; }
+
+    .topbar {
+      padding: 10px 12px;
+      gap: 8px;
+    }
+    .topbar-title {
+      font-size: 15.5px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .topbar-right { gap: 6px; flex-shrink: 0; }
+    .topbar-right .btn { padding: 5px 8px; font-size: 12px; min-height: 34px; }
+
+    .content {
+      padding: 12px 12px calc(88px + env(safe-area-inset-bottom, 0px));
+      gap: 12px;
+    }
+    .card { padding: 13px 13px; border-radius: 10px; }
+    .card-head { flex-wrap: wrap; margin-bottom: 10px; }
+    .card-title { font-size: 14.5px; }
+
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .kpi-grid .card { padding: 12px; }
+    .kpi-label { font-size: 11.5px; }
+    .kpi-val { font-size: 20px; margin: 4px 0 3px; }
+    .kpi-sub { font-size: 11.5px; line-height: 1.35; }
+
+    /* Prevent iOS Safari auto-zoom on form controls */
+    .input, .select,
+    .field input[type="text"],
+    .field input[type="password"],
+    .field input[type="number"],
+    .field select,
+    .field textarea,
+    .login-form input {
+      font-size: 16px;
+    }
+    .input, .select { height: 38px; }
+    .toolbar { gap: 8px; }
+    .search-input { min-width: 0; width: 100%; max-width: none; flex: 1 1 100%; }
+    .pills {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      max-width: 100%;
+      width: 100%;
+      padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .pills::-webkit-scrollbar { display: none; }
+    .pill { flex-shrink: 0; padding: 6px 12px; font-size: 12.5px; }
+
+    .cfg-grid { grid-template-columns: 1fr; gap: 10px; }
+    .kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kv-item { padding: 9px 10px; }
+    .kv-v { font-size: 12.5px; }
+
+    .save-bar {
+      bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      gap: 8px;
+    }
+    .save-bar #cfg-dirty-status { flex: 1 0 100%; font-size: 12px; }
+    .save-bar .spacer { display: none; }
+    .save-bar .btn { min-height: 38px; flex: 1 1 auto; justify-content: center; }
+
+    .log-box { max-height: 60vh; }
+    .log-line { flex-wrap: wrap; gap: 3px 8px; padding: 6px 10px; }
+    .log-msg, .log-fields { flex: 1 0 100%; margin-left: 0; }
+
+    .modal-backdrop { padding: 8px; }
+    .modal { max-height: 94dvh; }
+    .modal-body { padding: 12px; }
+    .modal-body video, .modal-body img { max-height: 64dvh; }
+
+    .toasts {
+      left: 12px;
+      right: 12px;
+      bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+      align-items: stretch;
+    }
+    .toast { max-width: none; }
+  }
+
+  /* Responsive mobile cards for Tasks & Files tables */
+  @media (max-width: 760px) {
+    .table-wrap { overflow-x: visible; }
+    table.tasks-tbl thead,
+    table.files-tbl thead { display: none; }
+    table.tasks-tbl, table.tasks-tbl tbody,
+    table.files-tbl, table.files-tbl tbody { display: block; width: 100%; }
+
+    table.tasks-tbl tbody tr,
+    table.files-tbl tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 8px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 11px 12px;
+      margin-bottom: 10px;
+    }
+    table.tasks-tbl tbody tr:last-child,
+    table.files-tbl tbody tr:last-child { margin-bottom: 0; }
+    table.tasks-tbl tbody td,
+    table.files-tbl tbody td {
+      display: block;
+      border: none;
+      padding: 0;
+    }
+
+    table.tasks-tbl td.t-state { order: 1; }
+    table.tasks-tbl td.t-tag { order: 2; }
+    table.tasks-tbl td.t-act { order: 3; margin-left: auto; }
+    table.tasks-tbl td.t-info { order: 4; flex: 1 0 100%; min-width: 0; }
+    table.tasks-tbl td.t-info .trunc { max-width: 100%; white-space: normal; word-break: break-all; }
+    table.tasks-tbl td.t-prog { order: 5; flex: 1 0 100%; min-width: 0; }
+    table.tasks-tbl td.t-prog .prog-box { min-width: 0; width: 100%; }
+    table.tasks-tbl td.t-prog .prog-file { max-width: 100%; }
+    table.tasks-tbl td.t-time { order: 6; flex: 1 0 100%; font-size: 11.5px; }
+
+    table.files-tbl td.f-name { flex: 1 0 100%; min-width: 0; }
+    table.files-tbl td.f-name .file-name-cell { min-width: 0; }
+    table.files-tbl td.f-name .file-link { font-size: 14px; line-height: 1.4; }
+    table.files-tbl td.f-size,
+    table.files-tbl td.f-mtime { font-size: 11.5px; }
+    table.files-tbl td.f-mtime::before { content: "· "; color: var(--muted); }
+    table.files-tbl td.f-act { flex: 1 0 100%; margin-top: 4px; }
+    table.files-tbl td.f-act .row-actions { justify-content: flex-start; gap: 8px; }
+    table.files-tbl td.f-act .row-actions .btn {
+      flex: 1 1 auto;
+      justify-content: center;
+      min-height: 36px;
+      font-size: 13px;
+    }
+  }
+  @media (max-width: 360px) {
+    .kpi-grid, .kv-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -1247,6 +1448,26 @@
 
 <div class="toasts" id="toasts"></div>
 
+<!-- Mobile Bottom Navigation -->
+<nav class="bottom-nav" id="bottom-nav" aria-label="移动端主导航">
+  <button class="bnav-btn active" data-view="overview">
+    <span class="bnav-ico">📊</span><span>概览</span>
+  </button>
+  <button class="bnav-btn" data-view="tasks">
+    <span class="bnav-ico">⬇️</span><span>任务</span>
+    <span class="bnav-badge hidden" id="bnav-active-badge">0</span>
+  </button>
+  <button class="bnav-btn" data-view="files">
+    <span class="bnav-ico">📁</span><span>文件</span>
+  </button>
+  <button class="bnav-btn" data-view="config">
+    <span class="bnav-ico">🛠️</span><span>配置</span>
+  </button>
+  <button class="bnav-btn" data-view="system">
+    <span class="bnav-ico">🔐</span><span>安全</span>
+  </button>
+</nav>
+
 <script>
 (() => {
   'use strict';
@@ -1421,17 +1642,22 @@
     if (!VIEW_TITLES[view]) return;
     st.view = view;
     $('page-title').textContent = VIEW_TITLES[view];
-    document.querySelectorAll('.nav-btn').forEach((b) => {
+    document.querySelectorAll('.nav-btn, .bnav-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.view === view);
     });
     document.querySelectorAll('.view').forEach((v) => {
       v.classList.toggle('active', v.id === 'view-' + view);
     });
     closeSidebar();
+    window.scrollTo({ top: 0, behavior: 'instant' });
     refreshCurrent(false);
   }
   $('nav').addEventListener('click', (e) => {
     const btn = e.target.closest('.nav-btn');
+    if (btn && btn.dataset.view) switchView(btn.dataset.view);
+  });
+  $('bottom-nav').addEventListener('click', (e) => {
+    const btn = e.target.closest('.bnav-btn');
     if (btn && btn.dataset.view) switchView(btn.dataset.view);
   });
   $('goto-tasks-btn').addEventListener('click', () => switchView('tasks'));
@@ -1464,7 +1690,7 @@
     const body = $('preview-body');
     clear(body);
     if (entry.kind === 'video') {
-      body.appendChild(el('video', { src: rawUrl, controls: true, autoplay: true, preload: 'metadata' }));
+      body.appendChild(el('video', { src: rawUrl, controls: true, autoplay: true, playsinline: true, preload: 'metadata' }));
     } else if (entry.kind === 'audio') {
       body.appendChild(el('audio', { src: rawUrl, controls: true, autoplay: true }));
     } else if (entry.kind === 'image') {
@@ -1487,12 +1713,19 @@
     if (e.target === $('preview-modal')) closePreview();
   });
 
+  function setActiveBadges(activeCount) {
+    for (const id of ['nav-active-badge', 'bnav-active-badge']) {
+      const badge = $(id);
+      if (!badge) continue;
+      badge.textContent = String(activeCount);
+      badge.classList.toggle('hidden', activeCount === 0);
+    }
+  }
+
   // Overview
   function updateSidebar(data) {
     const activeCount = (data.tasks.running || 0) + (data.tasks.pending || 0);
-    const badge = $('nav-active-badge');
-    badge.textContent = String(activeCount);
-    badge.classList.toggle('hidden', activeCount === 0);
+    setActiveBadges(activeCount);
 
     $('side-mode').textContent = data.mode === 'bot+web' ? 'Bot + 后台在线' : '独立面板模式';
     $('side-dot').classList.toggle('warn', data.mode !== 'bot+web');
@@ -1537,22 +1770,22 @@
         ? el('a', { href: t.link, target: '_blank', rel: 'noopener noreferrer', class: 'trunc', text: t.link, title: t.link })
         : el('span', { class: 'trunc', text: t.link || '—', title: t.link || '' });
 
-      const infoCell = el('td', null,
+      const infoCell = el('td', { class: 't-info' },
         linkNode,
         el('div', { class: 'mono muted', text: t.id }),
         t.error ? el('div', { class: 'err-text', text: '错误：' + t.error }) : null
       );
 
       const cells = [
-        el('td', null, el('span', { class: 'badge ' + t.state, text: STATE_LABELS[t.state] || t.state })),
-        el('td', null, el('span', { class: 'tag-chip', text: t.tag || '—' })),
+        el('td', { class: 't-state' }, el('span', { class: 'badge ' + t.state, text: STATE_LABELS[t.state] || t.state })),
+        el('td', { class: 't-tag' }, el('span', { class: 'tag-chip', text: t.tag || '—' })),
         infoCell,
-        el('td', null, renderTaskProgressCell(t)),
-        el('td', { class: 'mono muted', text: fmtTime(t.created_at) }),
+        el('td', { class: 't-prog' }, renderTaskProgressCell(t)),
+        el('td', { class: 't-time mono muted', text: fmtTime(t.created_at) }),
       ];
 
       if (showActions) {
-        const act = el('td');
+        const act = el('td', { class: 't-act' });
         if (t.can_cancel) {
           act.appendChild(el('button', {
             class: 'btn btn-sm btn-danger',
@@ -1575,7 +1808,7 @@
 
       tbody.appendChild(el('tr', null, ...cells));
     }
-    container.appendChild(el('table', null, thead, tbody));
+    container.appendChild(el('table', { class: 'tasks-tbl' }, thead, tbody));
   }
 
   function renderOverview(data) {
@@ -1713,9 +1946,7 @@
       p.classList.toggle('active', k === st.taskState);
     });
 
-    const badge = $('nav-active-badge');
-    badge.textContent = String(active);
-    badge.classList.toggle('hidden', active === 0);
+    setActiveBadges(active);
 
     $('purge-tasks-btn').disabled = !data.can_purge;
     renderTasksTable($('tasks-table'), data.tasks, true);
@@ -1828,13 +2059,13 @@
       }
 
       tbody.appendChild(el('tr', null,
-        el('td', null, el('div', { class: 'file-name-cell' }, el('span', { text: icon }), nameBtn)),
-        el('td', { class: 'mono muted', text: item.is_dir ? '—' : fmtBytes(item.size) }),
-        el('td', { class: 'mono muted', text: fmtTime(item.mod_time) }),
-        el('td', null, actions)
+        el('td', { class: 'f-name' }, el('div', { class: 'file-name-cell' }, el('span', { text: icon }), nameBtn)),
+        el('td', { class: 'f-size mono muted', text: item.is_dir ? '目录' : fmtBytes(item.size) }),
+        el('td', { class: 'f-mtime mono muted', text: fmtTime(item.mod_time) }),
+        el('td', { class: 'f-act' }, actions)
       ));
     }
-    box.appendChild(el('table', null, thead, tbody));
+    box.appendChild(el('table', { class: 'files-tbl' }, thead, tbody));
   }
 
   async function loadFiles() {
