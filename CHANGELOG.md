@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] — 2026-12-30
+
+### Fixed
+
+- **Bot startup resilience & shutdown deadlock fix** — fixed a `defer` ordering deadlock where an unexpected bot exit (such as a transient `getMe` / proxy timeout) left `run()` blocked waiting on the web dashboard instead of shutting down cleanly; added exponential-backoff auto-retry (2s–30s) in `runBotSupervisor` when `-web` is enabled so temporary proxy or network hiccups recover automatically (or immediately via config hot-reload) without silently leaving the bot offline.
+
+### Improved
+
+- **Mobile dashboard UX** — added a fixed 5-tab bottom navigation bar (`<= 820px`) with active task badge and safe-area inset support, responsive card layouts for download tasks and files (`<= 760px`) eliminating horizontal scroll, 2-column compact KPI grid, `16px` mobile form inputs preventing iOS Safari auto-zoom, scrollable filter pills, `playsinline` video preview, stacked mobile log lines, and bottom-nav-aware save bar and toast positioning.
+
 ## [2.2.0] — 2026-12-29
 
 ### Added
@@ -89,6 +99,7 @@ Telegram media into per-tag folders.
 - Optional allowlist (`allowed_user_ids`) and a separate admin list
   (`admin_user_ids`) for account-level management commands.
 
+[2.2.1]: https://github.com/1368129224/tgshelf/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/1368129224/tgshelf/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/1368129224/tgshelf/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/1368129224/tgshelf/releases/tag/v2.0.0
